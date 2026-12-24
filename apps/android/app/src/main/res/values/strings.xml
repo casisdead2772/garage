@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Garage</string>
+    <string name="catalog">Каталог</string>
+    <string name="garage">Гараж</string>
+    <string name="profile">Профиль</string>
+    <string name="login">Войти</string>
+    <string name="service">Автосервис</string>
+    <string name="back">Назад</string>
+</resources>

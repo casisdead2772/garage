@@ -1,0 +1,24 @@
+# зависимости и артефакты сборки
+node_modules
+.next
+out
+build
+*.tsbuildinfo
+
+# git и IDE
+.git
+.gitignore
+.idea
+.vscode
+.kimi-code
+
+# локальные переменные окружения и логи
+.env
+.env.*
+!.env.example
+*.log
+
+# документация и файлы Docker внутри образа не нужны
+README.md
+Dockerfile
+.dockerignore

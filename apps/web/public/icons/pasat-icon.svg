@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title">
+  <title id="title">Pasat</title>
+  <rect width="512" height="512" rx="96" fill="#D91E36"/>
+  <path fill="#FFFFFF" fill-rule="evenodd" transform="matrix(1 0 -0.18 1 22.08 0)" d="M166 104h118c80 0 128 44 128 116s-48 116-128 116h-40v72h-78V104Zm78 68v96h38c36 0 54-16 54-48s-18-48-54-48h-38Z"/>
+</svg>

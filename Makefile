@@ -1,0 +1,34 @@
+.PHONY: setup up down logs ps import-catalog check check-importer check-android
+
+setup:
+	@test -f .env || cp .env.example .env
+
+up: setup
+	docker compose up --build
+
+down:
+	docker compose down
+
+logs:
+	docker compose logs -f
+
+ps:
+	docker compose ps
+
+import-catalog: setup
+	docker compose up -d postgres migrate
+	python3 tools/importer/import_osm.py
+	python3 tools/importer/import_curated.py
+	python3 tools/importer/import_diagnostic_card.py
+
+check-importer:
+	python3 -m unittest discover -s tools/importer/tests -v
+
+check:
+	docker compose config --quiet
+	cd apps/api && go vet ./... && go test ./... && go build ./...
+	cd apps/web && npm run lint && npm run build
+	cd apps/admin && npm run lint && npm run build
+
+check-android:
+	cd apps/android && ./gradlew testDebugUnitTest lintDebug assembleDebug

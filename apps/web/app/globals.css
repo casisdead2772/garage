@@ -1,0 +1,209 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: var(--font-onest), system-ui, -apple-system, "Segoe UI", sans-serif;
+  --color-brand: #9e1b32;
+  --color-brand-dark: #771326;
+  --color-brand-deep: #42111e;
+  --color-brand-soft: #f8e9ed;
+  --color-canvas: #f7f6f3;
+  --color-ink: #19191b;
+  --color-muted: #707076;
+  --color-line: #e8e5e2;
+  --color-success: #18794e;
+  --color-success-soft: #e9f5ef;
+  --shadow-card: 0 14px 40px rgba(36, 24, 27, 0.08);
+  --shadow-search: 0 18px 45px rgba(24, 13, 17, 0.2);
+}
+
+@layer base {
+  :root {
+    color-scheme: light;
+  }
+
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    min-width: 320px;
+    margin: 0;
+    background: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+  }
+
+  h1,
+  h2 {
+    text-wrap: balance;
+  }
+
+  button:not(:disabled),
+  summary {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
+
+  input[type="checkbox"],
+  input[type="radio"] {
+    accent-color: var(--color-brand);
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--color-brand);
+    outline-offset: 3px;
+  }
+
+  ::selection {
+    background: var(--color-brand-soft);
+    color: var(--color-brand-deep);
+  }
+}
+
+.leaflet-container {
+  font-family: var(--font-sans);
+}
+
+.leaflet-control-attribution {
+  font-size: 9px;
+}
+
+.leaflet-popup-content-wrapper {
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+}
+
+.leaflet-popup-content {
+  margin: 14px 16px;
+  line-height: 1.45;
+}
+
+.leaflet-container a.leaflet-popup-close-button {
+  top: 5px;
+  right: 5px;
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  color: var(--color-muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+.opening-hours-summary {
+  overflow-wrap: anywhere;
+}
+
+.point-card__body {
+  display: flex;
+  flex: 1;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.point-card__content,
+.service-head-card__main {
+  flex: 1;
+}
+
+.service-logo {
+  display: grid;
+  place-items: center;
+  flex: 0 0 144px;
+  width: 144px;
+  height: 144px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: var(--bg);
+  color: var(--accent);
+}
+
+.service-logo--compact {
+  flex-basis: 160px;
+  width: 160px;
+  height: 160px;
+  border-radius: 16px;
+}
+
+.service-logo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.service-logo__fallback {
+  padding: 0.5rem;
+  font-size: 1.75rem;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  text-align: center;
+}
+
+.service-logo--compact .service-logo__fallback {
+  font-size: 1.2rem;
+}
+
+@media (max-width: 560px) {
+  .service-head-card .service-logo {
+    flex-basis: 112px;
+    width: 112px;
+    height: 112px;
+  }
+
+  .point-card__body {
+    gap: 0.75rem;
+  }
+
+  .point-card__body .service-logo--compact {
+    flex-basis: 176px;
+    width: 100%;
+    height: 176px;
+    border-radius: 14px;
+  }
+
+  .service-logo--compact .service-logo__fallback {
+    font-size: 1.5rem;
+  }
+}
+
+.point-card__price {
+  display: block;
+  margin-bottom: 0.15rem;
+}
+
+.service-tags--section {
+  margin-top: 0;
+}
+
+.service-facts-card {
+  margin-top: 1rem;
+}
+
+.service-map-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem 1rem;
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+  font-size: 0.85rem;
+  font-weight: 700;
+}

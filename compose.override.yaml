@@ -1,0 +1,18 @@
+services:
+  web:
+    build:
+      target: development
+    environment:
+      NEXT_PUBLIC_YANDEX_MAPS_API_KEY: ${YANDEX_MAPS_API_KEY:-}
+    develop:
+      watch:
+        - path: ./apps/web
+          target: /app
+          action: sync
+          ignore:
+            - node_modules/
+            - .next/
+        - path: ./apps/web/package.json
+          action: rebuild
+        - path: ./apps/web/package-lock.json
+          action: rebuild

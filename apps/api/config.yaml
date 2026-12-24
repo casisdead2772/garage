@@ -1,0 +1,17 @@
+environment: development
+server:
+  port: 8080
+  allowed_origins:
+    - http://localhost:3000
+    - http://localhost:3001
+upload_dir: uploads
+regional:
+  currency: PLN
+  time_zone: Europe/Warsaw
+search:
+  language: polish
+  weights:
+    name: 20
+    vehicle_make: 20
+    work: 20
+    text: 20
