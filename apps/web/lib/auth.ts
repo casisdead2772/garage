@@ -1,5 +1,6 @@
+import { cache } from "react";
 import { cookies } from "next/headers";
-import { appConfig } from "../config/app";
+import { appConfig } from "@/config/app";
 import { NextResponse } from "next/server";
 
 export const ACCESS_COOKIE = "garage_access";
@@ -44,7 +45,8 @@ export async function accessToken(): Promise<string | null> {
   return (await cookies()).get(ACCESS_COOKIE)?.value ?? null;
 }
 
-export async function currentUser(): Promise<SessionUser | null> {
+/** Deduplicated per request: the header and the page both ask for the user. */
+export const currentUser = cache(async (): Promise<SessionUser | null> => {
   const token = await accessToken();
   if (!token) return null;
   try {
@@ -58,4 +60,4 @@ export async function currentUser(): Promise<SessionUser | null> {
   } catch {
     return null;
   }
-}
+});

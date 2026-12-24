@@ -1,4 +1,5 @@
-import type { OpeningHoursRule, OpeningHoursWeekday } from "../../lib/auto-service-points";
+import type { OpeningHoursRule, OpeningHoursWeekday } from "@/lib/auto-service-points";
+import { cn } from "@/lib/cn";
 
 export const OPENING_HOURS_WEEKDAYS: OpeningHoursWeekday[] = [0, 1, 2, 3, 4, 5, 6];
 
@@ -70,10 +71,10 @@ export function OpeningHoursSummary({
     : [openingHours?.trim() === "24/7" ? "Круглосуточно" : openingHours || fallback];
 
   return (
-    <span className="opening-hours-summary" aria-label="Краткие часы работы">
+    <span className="wrap-anywhere" aria-label="Краткие часы работы">
       {parts.map((part, index) => (
         <span key={`${part}-${index}`}>
-          {index > 0 && <span aria-hidden="true"> · </span>}
+          {index > 0 && ", "}
           {part}
         </span>
       ))}
@@ -84,24 +85,30 @@ export function OpeningHoursSummary({
 export function OpeningHoursWeekly({
   rules,
   shortLabels = false,
+  today = null,
 }: {
   rules: OpeningHoursRule[];
   shortLabels?: boolean;
+  /** Highlighted day. */
+  today?: OpeningHoursWeekday | null;
 }) {
   const labels = shortLabels ? OPENING_HOURS_DAY_SHORT_LABELS : OPENING_HOURS_DAY_LABELS;
 
   return (
     <dl
       className={shortLabels ? "grid w-full min-w-0 gap-1.5 text-sm" : "grid w-full min-w-0 gap-2"}
-      aria-label="Часы работы по дням недели, время UTC"
+      aria-label="Часы работы по дням недели, местное время сервиса"
     >
       {OPENING_HOURS_WEEKDAYS.map((weekday) => {
         const dayRules = rules.filter((rule) => rule.weekday === weekday && !rule.is_closed);
         return (
           <div
-            className={shortLabels
-              ? "grid grid-cols-[2.25rem_minmax(0,1fr)] items-start gap-2"
-              : "grid grid-cols-[minmax(92px,0.55fr)_minmax(0,1fr)] items-start gap-3"}
+            className={cn(
+              "grid items-start",
+              shortLabels ? "grid-cols-[2.25rem_minmax(0,1fr)] gap-2" : "grid-cols-[minmax(92px,0.55fr)_minmax(0,1fr)] gap-3",
+              weekday === today && "font-semibold",
+            )}
+            aria-current={weekday === today ? "date" : undefined}
             key={weekday}
           >
             <dt className="text-muted">{labels[weekday]}</dt>
@@ -126,17 +133,19 @@ export default function OpeningHours({
   rules,
   fallback,
   shortLabels = false,
+  today = null,
 }: {
   openingHours: string | null;
   rules: OpeningHoursRule[] | undefined;
   fallback: string;
   shortLabels?: boolean;
+  today?: OpeningHoursWeekday | null;
 }) {
   if (rules && rules.length > 0) {
     if (OPENING_HOURS_WEEKDAYS.every((weekday) => rules.some((rule) => rule.weekday === weekday && isFullDay(rule)))) {
       return <OpeningHoursSummary openingHours={openingHours} rules={rules} fallback={fallback} />;
     }
-    return <OpeningHoursWeekly rules={rules} shortLabels={shortLabels} />;
+    return <OpeningHoursWeekly rules={rules} shortLabels={shortLabels} today={today} />;
   }
   return <OpeningHoursSummary openingHours={openingHours} rules={rules} fallback={fallback} />;
 }

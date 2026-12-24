@@ -2,8 +2,8 @@ package bookings
 
 import (
 	"errors"
-	"sort"
-	"strconv"
+	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -11,13 +11,21 @@ import (
 )
 
 type LocalBookingSchedule struct {
-	BookingResourceID   string              `json:"booking_resource_id"`
-	ResourceName        string              `json:"resource_name"`
-	TimeZone            string              `json:"time_zone"`
-	SlotDurationMinutes int                 `json:"slot_duration_minutes"`
-	Rules               []openinghours.Rule `json:"rules"`
+	BookingResourceID   string `json:"booking_resource_id"`
+	ResourceName        string `json:"resource_name"`
+	TimeZone            string `json:"time_zone"`
+	SlotDurationMinutes int    `json:"slot_duration_minutes"`
+	// IsEnabled is false until the service saves its booking hours. Then every
+	// day is closed and clients see no free time.
+	IsEnabled bool `json:"is_enabled"`
+	// OnlineBooking is what clients can do now, see the onlinebooking package.
+	OnlineBooking string              `json:"online_booking"`
+	Rules         []openinghours.Rule `json:"rules"`
 }
 
+// localBookingScheduleInput follows the opening hours of the card: a weekday has
+// one closed rule or several open ones, closes_at 00:00 is the end of the day,
+// and an interval past midnight is saved as two.
 type localBookingScheduleInput struct {
 	BookingResourceID   string              `json:"booking_resource_id"`
 	TimeZone            string              `json:"time_zone"`
@@ -27,8 +35,9 @@ type localBookingScheduleInput struct {
 
 func (input *localBookingScheduleInput) normalize() error {
 	input.BookingResourceID = strings.TrimSpace(input.BookingResourceID)
-	if !uuidPattern.MatchString(input.BookingResourceID) {
-		return badRequest("booking_resource_id must be a UUID")
+	// It is empty until the first saved schedule creates the resource.
+	if input.BookingResourceID != "" && !uuidPattern.MatchString(input.BookingResourceID) {
+		return badRequest("booking_resource_id must be a UUID or empty")
 	}
 	input.TimeZone = strings.TrimSpace(input.TimeZone)
 	if input.TimeZone == "" || input.TimeZone == "Local" {
@@ -40,52 +49,51 @@ func (input *localBookingScheduleInput) normalize() error {
 	if input.SlotDurationMinutes < 5 || input.SlotDurationMinutes > 240 {
 		return badRequest("slot_duration_minutes must be between 5 and 240")
 	}
-	if len(input.Rules) != 7 {
-		return badRequest("rules must contain exactly seven weekdays")
+	rules, err := openinghours.NormalizeWeek(input.Rules)
+	switch {
+	case errors.Is(err, openinghours.ErrIncompleteWeek):
+		return badRequest("rules must cover all seven weekdays")
+	case errors.Is(err, openinghours.ErrOverlappingRule):
+		return badRequest("rules of one weekday must not overlap")
+	case err != nil:
+		return badRequest("rules must be closed days or intervals with opens_at and closes_at as HH:MM")
 	}
-	seen := [7]bool{}
-	for index := range input.Rules {
-		rule := &input.Rules[index]
-		if rule.Weekday < 0 || rule.Weekday > 6 || seen[rule.Weekday] {
-			return badRequest("rules must contain each weekday exactly once")
-		}
-		seen[rule.Weekday] = true
-		if rule.IsClosed {
-			if rule.OpensAt != nil || rule.ClosesAt != nil {
-				return badRequest("closed rules must have null opens_at and closes_at")
-			}
-			continue
-		}
-		if rule.OpensAt == nil || rule.ClosesAt == nil {
-			return badRequest("open rules must include opens_at and closes_at")
-		}
-		opensAt, err := parseLocalScheduleMinute(*rule.OpensAt)
-		if err != nil {
-			return badRequest("opens_at must use HH:MM")
-		}
-		closesAt, err := parseLocalScheduleMinute(*rule.ClosesAt)
-		if err != nil {
-			return badRequest("closes_at must use HH:MM")
-		}
-		if opensAt == 0 && closesAt == 0 || closesAt != 0 && opensAt >= closesAt {
-			return badRequest("overnight and full-day booking schedule rules are not supported")
-		}
+	if !slices.ContainsFunc(rules, func(rule openinghours.Rule) bool { return !rule.IsClosed }) {
+		return badRequest("At least one weekday must be open; delete the schedule to switch online booking off")
 	}
-	sort.Slice(input.Rules, func(i, j int) bool { return input.Rules[i].Weekday < input.Rules[j].Weekday })
+	input.Rules = rules
 	return nil
 }
 
-func parseLocalScheduleMinute(value string) (int, error) {
-	if len(value) != 5 || value[2] != ':' {
-		return 0, errors.New("invalid local schedule time")
+// schedule shows the saved hours of the main resource.
+func (p pointAvailability) schedule() (LocalBookingSchedule, error) {
+	if !p.hasMain {
+		return LocalBookingSchedule{}, notFound("Main booking resource not found")
 	}
-	hour, err := strconv.Atoi(value[:2])
-	if err != nil || hour < 0 || hour > 23 {
-		return 0, errors.New("invalid local schedule hour")
+	main := p.resources[0]
+	result := LocalBookingSchedule{
+		BookingResourceID: main.id, ResourceName: mainLocalBookingResourceName,
+		TimeZone: p.scheduleZone, SlotDurationMinutes: p.slotMinutes,
+		IsEnabled: len(main.windows) > 0, OnlineBooking: p.onlineBooking,
+		Rules: make([]openinghours.Rule, 0, 7),
 	}
-	minute, err := strconv.Atoi(value[3:])
-	if err != nil || minute < 0 || minute > 59 {
-		return 0, errors.New("invalid local schedule minute")
+	for weekday := range 7 {
+		closed := true
+		for _, window := range main.windows {
+			if window.weekday == weekday {
+				closed = false
+				opensAt, closesAt := formatLocalScheduleMinute(window.opens), formatLocalScheduleMinute(window.closes)
+				result.Rules = append(result.Rules, openinghours.Rule{Weekday: weekday, OpensAt: &opensAt, ClosesAt: &closesAt})
+			}
+		}
+		if closed {
+			result.Rules = append(result.Rules, openinghours.Rule{Weekday: weekday, IsClosed: true})
+		}
 	}
-	return hour*60 + minute, nil
+	return result, nil
+}
+
+func formatLocalScheduleMinute(value int) string {
+	value %= minutesInDay
+	return fmt.Sprintf("%02d:%02d", value/60, value%60)
 }

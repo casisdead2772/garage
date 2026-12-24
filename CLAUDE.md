@@ -6,7 +6,7 @@ Garage is a car-service platform: a public catalog of auto service points with s
 
 - `apps/api`: Go 1.26, Echo v4, pgx, PostgreSQL 18 + PostGIS
 - `apps/web`: public site and service-owner cabinet, Next.js 16 / React 19 / Tailwind 4
-- `apps/admin`: moderation panel, Next.js 16 / React 19, plain CSS in `app/globals.css`
+- `apps/admin`: moderation panel, Next.js 16 / React 19 / Tailwind 4
 - `apps/android`: Kotlin, Jetpack Compose, Retrofit
 
 ## Commands
@@ -17,6 +17,7 @@ From the repository root:
 make up              # create .env from .env.example if missing, build and run the whole stack
 make down
 make logs
+make seed           # demo services, accounts, garage and bookings; needs a database created from the current migrations
 make check           # compose config, API vet/test/build, lint + build for web and admin
 make check-android   # unit tests, lint and debug assembly
 docker compose watch web   # sync web sources into the dev container
@@ -31,7 +32,7 @@ API (from `apps/api`):
 ```bash
 go test ./...
 go test ./internal/bookings -run TestLocalBookingHTTPScenarios -v    # single test
-PASAT_TEST_DATABASE_URL=postgres://... go test ./...                 # include integration tests
+PASAT_TEST_DATABASE_URL=postgres://... go test -p 1 ./...           # include integration tests; packages in parallel deadlock on DDL
 ```
 
 `*_integration_test.go` tests are silently skipped without `PASAT_TEST_DATABASE_URL`, so a green `make check` does not cover them. They need a database with all migrations applied, and the HTTP scenarios commit rows to it, so use a disposable one.
@@ -55,8 +56,8 @@ docker compose exec api bootstrap-admin -config /etc/garage/config.yaml -phone +
 
 ## Configuration
 
-- API: non-secret settings live in `apps/api/config.yaml` (unknown keys are rejected); secrets come from the environment. The binary does not load `.env` files itself. With `environment: production`, `OTP_TEST_CODE` must be unset and the development `AUTH_TOKEN_SECRET` is refused.
-- Web and admin: non-secret settings live in `config/app.ts`. The API URL there is chosen by `NODE_ENV`: `http://api:8080` in production, `http://localhost:18080` otherwise. Running the API directly on the host listens on 8080, so it does not match the development URL by default.
+- API: non-secret settings live in `apps/api/config.yaml` (unknown keys are rejected); secrets come from the environment. The binary does not load `.env` files itself. With `environment: production`, `OTP_TEST_CODE` must be unset and the development `AUTH_TOKEN_SECRET` is refused. Production also needs `PROXY_SHARED_SECRET` (shared with web and admin, which pass the client address for OTP limits) and `SMS_GATEWAY_URL`.
+- Web and admin: non-secret settings live in `config/app.ts`. The API URL there comes from `API_INTERNAL_URL` (set for the web dev container in `compose.override.yaml`), otherwise from `NODE_ENV`: `http://api:8080` in production, `http://localhost:18080` in development. Running the API directly on the host listens on 8080, so it does not match the development URL by default.
 - Regional settings (currency, time zone, language, phone prefix) are duplicated in `apps/api/config.yaml`, `apps/web/config/app.ts`, `apps/admin/config/app.ts` and `apps/android/regional.properties`. Change them together.
 
 ## API architecture
@@ -69,12 +70,14 @@ docker compose exec api bootstrap-admin -config /etc/garage/config.yaml -phone +
 - Search: `internal/search` holds the query, cursor and ranking types; `internal/search/postgres` builds the SQL (full-text rank with weights from `config.yaml`, plus PostGIS distance).
 - Tags: specializations ("works") and vehicle makes share the `tags` table, distinguished by `kind`. A service offer links to a work through `services.work_tag_id`.
 
-Booking is at a "local skeleton" stage:
+Booking:
 
-- Creating and deciding bookings and requests, and everything under `/api/v1/local/*`, is unauthenticated. Only the `/api/v1/my/*` lists require auth.
-- Reading slots is not read-only: `ensureLocalBookingPoint` lazily creates the default service, resource, schedule and slots for the point.
-- Overlaps are prevented in the database. Triggers mirror bookings and confirmed requests into `booking_resource_intervals`, which has an exclusion constraint.
-- Tag moderation filtering is disabled in catalog and search for the same reason (see the `TODO: Restore moderation filtering` comments).
+- Everything except reading free time requires auth. Drivers act on their own records under `/api/v1/my/*`; the service side is `/api/v1/service/points/:point_id/{bookings,booking-requests,booking-schedule}` and checks the membership role of that point. Someone without access gets 404.
+- Free time is computed on read from the booking hours saved by the service minus booked intervals. Without saved hours there is no free time. Public GETs must not write.
+- Overlaps are prevented in the database by the exclusion constraint on `booking_resource_intervals`. Go writes these rows: call `bookings.SyncBookedInterval` in the same transaction whenever the status, time or resource of a booking or request changes.
+- Tag moderation filtering is disabled in catalog and search (see the `TODO: Restore moderation filtering` comments).
+
+Notifications: domain code writes `outbox_events` in the transaction of the change; a worker inside the API process delivers them (in-app, SMS, Telegram) at least once.
 
 Migrations are golang-migrate `up`/`down` pairs in `apps/api/migrations`, applied by the `migrate` service before the API starts. Several of them have dedicated integration tests that read the SQL files.
 
@@ -84,10 +87,14 @@ The browser never calls the Go API directly. Route handlers in `app/api/**` act 
 
 - `lib/protected-api.ts`: `fetchWithSession` attaches the access token and refreshes once on a 401; `protectedResponse` writes the rotated cookies back. Use the pair for any authenticated proxy route.
 - `lib/public-api.ts` (web): `proxyPublicApi` for unauthenticated endpoints. It does not forward `Authorization` or `Idempotency-Key`.
-- `proxy.ts` (the Next.js 16 name for middleware) refreshes the session before server components render, because they cannot set cookies. Its `matcher` lists specific paths, so a new server-rendered page that needs a session must be added there.
+- `proxy.ts` (the Next.js 16 name for middleware) refreshes an expired session before pages render, because server components cannot set cookies. It runs for all pages except prefetches; route handlers refresh through `fetchWithSession`.
+- `lib/session-refresh.ts`: the API accepts each refresh token once, so parallel requests share one exchange, kept in process memory for 10 seconds. This does not work across several replicas.
+- `lib/api-client.ts`: browser-side `apiRequest` for `/api/*`. API messages are in English, so it shows Russian texts by status; pass `messages` for context-specific ones.
 - In web, `/api/service/[...path]` and `/api/garage/[...path]` are catch-all proxies, so new API endpoints under those prefixes need no new route file. They export only specific HTTP methods.
 
-Web and admin share no package. Session code, `service-point-image.ts` and similar helpers are separate copies in each app.
+Web screens live in `features/{catalog,service,booking,my-bookings,service-bookings,cabinet,garage}`; `app/` holds routes and the site shell. Client data in web goes through TanStack Query with implicit refetching disabled. Admin renders data on the server and does not use it.
+
+UI primitives (Radix, cva, lucide icons) are in `components/ui`, theme tokens in `app/globals.css`. Web and admin share no package: `components/ui` and `lib/{cn,api-client,safe-next,session-refresh}.ts` are copies, so apply changes to both.
 
 ## Android architecture
 
@@ -95,4 +102,7 @@ Web and admin share no package. Session code, `service-point-image.ts` and simil
 
 ## Conventions
 
+- Validation and business logic live in Go and run before the write. Migrations contain tables, constraints (`CHECK`, `UNIQUE`, foreign keys, `EXCLUDE`) and indexes, but no functions or triggers.
+- Until the first production release migrations contain no `ALTER`: edit the `CREATE TABLE` in place and recreate the database.
+- In web and admin, import through the `@/` alias (the app root). ESLint rejects `../` imports; `./` is fine.
 - User-facing text in web, admin, Android and seeded data is in Russian, while regional settings target Poland. API error messages and code comments in Go are in English.

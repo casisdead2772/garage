@@ -1,0 +1,5 @@
+.env
+/apps/api/private/*
+!/apps/api/private/.gitkeep
+/apps/api/uploads/*
+!/apps/api/uploads/.gitkeep

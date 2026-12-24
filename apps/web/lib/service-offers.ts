@@ -1,4 +1,4 @@
-import { appConfig } from "../config/app";
+import { appConfig } from "@/config/app";
 
 export type ServicePriceKind = "unknown" | "exact" | "from" | "range";
 export type ServicePriceIncludes = "labor" | "labor_and_parts";
@@ -46,6 +46,14 @@ export type ServiceOfferListResponse = {
   items: ServiceOffer[];
 };
 
+/** The booking page preselects the offer and the garage car. */
+export function bookingPath(pointId: string, { serviceId, vehicleId }: { serviceId?: string; vehicleId?: string } = {}): string {
+  const params = new URLSearchParams();
+  if (serviceId) params.set("service_id", serviceId);
+  if (vehicleId) params.set("vehicle_id", vehicleId);
+  return `/services/${pointId}/booking${params.size > 0 ? `?${params}` : ""}`;
+}
+
 export function formatMoney(minor: number, currency: string = appConfig.regional.currency): string {
   return `${(minor / 100).toLocaleString(appConfig.regional.locale, {
     minimumFractionDigits: 2,
@@ -53,13 +61,18 @@ export function formatMoney(minor: number, currency: string = appConfig.regional
   })} ${currency}`;
 }
 
-export function formatOfferPrice(service: ServicePrice): string {
+/** Whole amounts go without ",00", so that ranges stay short. */
+function offerAmount(minor: number): string {
+  return (minor / 100).toLocaleString(appConfig.regional.locale, { minimumFractionDigits: minor % 100 === 0 ? 0 : 2, maximumFractionDigits: 2 });
+}
+
+export function formatOfferPrice(service: Pick<ServicePrice, "price_kind" | "price_minor" | "price_to_minor" | "currency">): string {
   if (service.price_kind === "unknown" || service.price_minor === null) return "Стоимость уточняется";
-  if (service.price_kind === "from") return `от ${formatMoney(service.price_minor, service.currency)}`;
+  if (service.price_kind === "from") return `от ${offerAmount(service.price_minor)} ${service.currency}`;
   if (service.price_kind === "range" && service.price_to_minor !== null) {
-    return `${formatMoney(service.price_minor, service.currency).replace(new RegExp(` ${service.currency}$`), "")}–${formatMoney(service.price_to_minor, service.currency)}`;
+    return `${offerAmount(service.price_minor)}–${offerAmount(service.price_to_minor)} ${service.currency}`;
   }
-  return formatMoney(service.price_minor, service.currency);
+  return `${offerAmount(service.price_minor)} ${service.currency}`;
 }
 
 export function priceIncludesLabel(includes: ServicePriceIncludes): string {

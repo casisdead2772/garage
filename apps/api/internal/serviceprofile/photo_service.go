@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/labstack/echo/v4"
 )
@@ -61,7 +62,7 @@ func (s *Service) UpdatePointPhoto(
 	}()
 
 	imageURL := "/uploads/" + filename
-	if err := s.store.UpdatePointPhoto(ctx, tx, pointID, imageURL); err != nil {
+	if err := s.store.UpdatePointPhoto(ctx, tx, pointID, &imageURL); err != nil {
 		return Point{}, fmt.Errorf("update service point photo: %w", err)
 	}
 	var point Point
@@ -78,12 +79,45 @@ func (s *Service) UpdatePointPhoto(
 	}
 	committed = true
 
-	// The database and new file are already committed. Old generated files are
-	// removed best-effort; an external or otherwise unsafe URL is never touched.
-	if oldImageURL != nil {
-		if oldPath, ok := managedUploadPath(s.uploadDir, *oldImageURL); ok && oldPath != newPath {
-			_ = os.Remove(oldPath)
-		}
+	s.removeOldPhoto(oldImageURL)
+	return point, nil
+}
+
+// removeOldPhoto runs after the commit. Old generated files are removed
+// best-effort; an external or otherwise unsafe URL is never touched.
+func (s *Service) removeOldPhoto(oldImageURL *string) {
+	if oldImageURL == nil {
+		return
 	}
+	if oldPath, ok := managedUploadPath(s.uploadDir, *oldImageURL); ok {
+		_ = os.Remove(oldPath)
+	}
+}
+
+func (s *Service) AdminRemovePhoto(ctx context.Context, pointID string, expectedUpdatedAt time.Time) (Point, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return Point{}, fmt.Errorf("begin service point photo removal: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	currentUpdatedAt, oldImageURL, err := s.store.LockAdminPointPhoto(ctx, tx, pointID)
+	if err != nil {
+		return Point{}, err
+	}
+	if !currentUpdatedAt.Equal(expectedUpdatedAt) {
+		return Point{}, echo.NewHTTPError(http.StatusConflict, "Auto service point was changed; refresh and try again")
+	}
+	if err := s.store.UpdatePointPhoto(ctx, tx, pointID, nil); err != nil {
+		return Point{}, fmt.Errorf("remove service point photo: %w", err)
+	}
+	point, err := s.store.LoadAdminPoint(ctx, tx, pointID)
+	if err != nil {
+		return Point{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Point{}, fmt.Errorf("commit service point photo removal: %w", err)
+	}
+	s.removeOldPhoto(oldImageURL)
 	return point, nil
 }

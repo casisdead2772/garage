@@ -13,33 +13,51 @@ type dbQuerier interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
-const bookingColumns = `
-	id::text, auto_service_point_id::text, booking_resource_id::text,
-	COALESCE(slot_id::text, ''), COALESCE(service_id::text, ''), client_id::text,
-	customer_name, customer_phone, vehicle_description, comment,
-	lower(time_range), upper(time_range), status, cancellation_reason,
-	cancelled_at, version, created_at, updated_at
+const servicePointColumns = `
+	COALESCE(s.name, ''), COALESCE(NULLIF(p.name_ru, ''), p.name), p.time_zone,
+	COALESCE(p.phone, ''), COALESCE(p.address, ''),
+	ST_Y(p.location::geometry), ST_X(p.location::geometry)
 `
 
-const bookingRequestColumns = `
-	id::text, auto_service_point_id::text, COALESCE(booking_resource_id::text, ''),
-	COALESCE(service_id::text, ''), client_id::text, customer_name, customer_phone,
-	vehicle_description, comment, lower(desired_time_range), upper(desired_time_range),
-	CASE WHEN proposed_time_range IS NULL THEN NULL ELSE lower(proposed_time_range) END,
-	CASE WHEN proposed_time_range IS NULL THEN NULL ELSE upper(proposed_time_range) END,
-	CASE WHEN agreed_time_range IS NULL THEN NULL ELSE lower(agreed_time_range) END,
-	CASE WHEN agreed_time_range IS NULL THEN NULL ELSE upper(agreed_time_range) END,
-	status, decision_comment, version, created_at, updated_at
+const bookingSelect = `
+	SELECT b.id::text, b.auto_service_point_id::text, b.booking_resource_id::text,
+		COALESCE(b.service_id::text, ''), b.client_id::text,
+		b.customer_name, b.customer_phone, b.garage_vehicle_id::text, b.vehicle_description,
+		b.vehicle_plate, b.comment,
+		lower(b.time_range), upper(b.time_range), b.status, b.cancellation_reason,
+		b.cancelled_at, b.version, b.created_at, b.updated_at,
+		` + servicePointColumns + `
+	FROM bookings b
+	JOIN auto_service_points p ON p.id = b.auto_service_point_id
+	LEFT JOIN services s ON s.id = b.service_id
+`
+
+const bookingRequestSelect = `
+	SELECT b.id::text, b.auto_service_point_id::text, COALESCE(b.booking_resource_id::text, ''),
+		COALESCE(b.service_id::text, ''), b.client_id::text,
+		b.customer_name, b.customer_phone, b.garage_vehicle_id::text, b.vehicle_description,
+		b.vehicle_plate, b.comment,
+		lower(b.desired_time_range), upper(b.desired_time_range),
+		lower(b.proposed_time_range), upper(b.proposed_time_range),
+		lower(b.agreed_time_range), upper(b.agreed_time_range),
+		b.status, b.decision_comment, b.version, b.created_at, b.updated_at,
+		` + servicePointColumns + `
+	FROM booking_requests b
+	JOIN auto_service_points p ON p.id = b.auto_service_point_id
+	LEFT JOIN services s ON s.id = b.service_id
 `
 
 func scanBooking(row pgx.Row) (Booking, error) {
 	var item Booking
 	err := row.Scan(
-		&item.ID, &item.AutoServicePointID, &item.BookingResourceID, &item.SlotID,
+		&item.ID, &item.AutoServicePointID, &item.BookingResourceID,
 		&item.ServiceID, &item.ClientID, &item.CustomerName, &item.CustomerPhone,
-		&item.VehicleDescription, &item.Comment, &item.StartsAt, &item.EndsAt,
-		&item.Status, &item.CancellationReason, &item.CancelledAt, &item.Version,
-		&item.CreatedAt, &item.UpdatedAt,
+		&item.GarageVehicleID, &item.VehicleDescription, &item.VehiclePlate, &item.Comment,
+		&item.StartsAt, &item.EndsAt, &item.Status, &item.CancellationReason,
+		&item.CancelledAt, &item.Version, &item.CreatedAt, &item.UpdatedAt,
+		&item.ServiceName, &item.ServicePointName, &item.TimeZone,
+		&item.ServicePointPhone, &item.ServicePointAddress,
+		&item.ServicePointLatitude, &item.ServicePointLongitude,
 	)
 	return item, err
 }
@@ -48,10 +66,14 @@ func scanBookingRequest(row pgx.Row) (BookingRequest, error) {
 	var item BookingRequest
 	err := row.Scan(
 		&item.ID, &item.AutoServicePointID, &item.BookingResourceID, &item.ServiceID,
-		&item.ClientID, &item.CustomerName, &item.CustomerPhone, &item.VehicleDescription,
-		&item.Comment, &item.DesiredStartsAt, &item.DesiredEndsAt,
+		&item.ClientID, &item.CustomerName, &item.CustomerPhone,
+		&item.GarageVehicleID, &item.VehicleDescription, &item.VehiclePlate, &item.Comment,
+		&item.DesiredStartsAt, &item.DesiredEndsAt,
 		&item.ProposedStartsAt, &item.ProposedEndsAt, &item.AgreedStartsAt, &item.AgreedEndsAt,
 		&item.Status, &item.DecisionComment, &item.Version, &item.CreatedAt, &item.UpdatedAt,
+		&item.ServiceName, &item.ServicePointName, &item.TimeZone,
+		&item.ServicePointPhone, &item.ServicePointAddress,
+		&item.ServicePointLatitude, &item.ServicePointLongitude,
 	)
 	return item, err
 }

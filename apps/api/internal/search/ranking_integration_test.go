@@ -16,6 +16,7 @@ import (
 	"github.com/labstack/echo/v4"
 
 	"pasat/apps/api/internal/config"
+	"pasat/apps/api/internal/dictionary"
 	"pasat/apps/api/internal/search"
 	searchpostgres "pasat/apps/api/internal/search/postgres"
 )
@@ -74,8 +75,8 @@ func TestRankedCatalogSearch(t *testing.T) {
 		tagIDs = append(tagIDs, id)
 		return id
 	}
-	brandTagID := createTag("vehicle_make", marker+"-bmw", "BMW")
-	workTagID := createTag("specialization", marker+"-steering-rack", "Ремонт рулевых реек")
+	brandTagID := createTag("vehicle_make", marker+"-bmw", marker+"make")
+	workTagID := createTag("specialization", marker+"-steering-rack", marker+"work")
 
 	createPoint := func(suffix, brand, description string) string {
 		t.Helper()
@@ -88,6 +89,7 @@ func TestRankedCatalogSearch(t *testing.T) {
 			t.Fatalf("create ranking point: %v", err)
 		}
 		pointIDs = append(pointIDs, id)
+		indexPoint(t, pool, id)
 		return id
 	}
 	addTag := func(pointID, tagID, status string) {
@@ -107,14 +109,22 @@ func TestRankedCatalogSearch(t *testing.T) {
 	exactID := createPoint("exact", "BMW", "")
 	addTag(exactID, brandTagID, "verified")
 	addTag(exactID, workTagID, "verified")
+	// An offer with a price is the strongest evidence that the work is done here.
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO services (auto_service_point_id, work_tag_id, name, duration_minutes, price_kind, price_minor, currency)
+		VALUES ($1::uuid, $2::uuid, 'Ranking offer', 60, 'exact', 10000, 'PLN')
+	`, exactID, workTagID); err != nil {
+		t.Fatalf("create ranking offer: %v", err)
+	}
 	genericID := createPoint("generic", "", "")
 	addTag(genericID, workTagID, "pending")
-	textID := createPoint("text", "", "BMW ремонт рулевых реек")
-	createPoint("other", "", "")
+	// Only mentions the work in its description.
+	textID := createPoint("text", "", marker+"work")
+	createPoint("other", "", marker+"make")
 
 	e := echo.New()
 	configuredWeights := config.DefaultSearchWeights()
-	search.NewHandler(search.NewService(searchpostgres.NewStore(pool)), search.Weights{
+	search.NewHandler(search.NewService(searchpostgres.NewStore(pool), dictionary.New(pool)), search.Weights{
 		Name:        configuredWeights.Name,
 		VehicleMake: configuredWeights.VehicleMake,
 		Work:        configuredWeights.Work,
@@ -145,7 +155,7 @@ func TestRankedCatalogSearch(t *testing.T) {
 		return result
 	}
 
-	query := marker + " BMW ремонт рулевой рейки"
+	query := marker + "work"
 	params := url.Values{
 		"q": {query}, "limit": {"1"},
 		"lat": {"0"}, "lng": {"0"}, "radius": {"1000"},
@@ -155,7 +165,7 @@ func TestRankedCatalogSearch(t *testing.T) {
 		t.Fatalf("first page status = %d, body: %s", status, body)
 	}
 	firstPage := decodeList(body)
-	if firstPage.Total != 4 || len(firstPage.Items) != 1 || firstPage.Items[0].ID != exactID || firstPage.NextCursor == nil {
+	if firstPage.Total != 3 || len(firstPage.Items) != 1 || firstPage.Items[0].ID != exactID || firstPage.NextCursor == nil {
 		t.Fatalf("unexpected first ranked page: %s", body)
 	}
 
@@ -180,8 +190,8 @@ func TestRankedCatalogSearch(t *testing.T) {
 		orderedIDs = append(orderedIDs, id)
 		cursor = page.NextCursor
 	}
-	if len(orderedIDs) != 4 {
-		t.Fatalf("cursor pagination returned %d points, want 4", len(orderedIDs))
+	if len(orderedIDs) != 3 {
+		t.Fatalf("cursor pagination returned %d points, want 3", len(orderedIDs))
 	}
 	genericIndex, textIndex := -1, -1
 	for index, id := range orderedIDs {
@@ -194,6 +204,15 @@ func TestRankedCatalogSearch(t *testing.T) {
 	}
 	if genericIndex < 0 || textIndex < 0 || genericIndex > textIndex {
 		t.Fatalf("linked specialization must rank above description-only match: %v", orderedIDs)
+	}
+
+	// The make and the work are required together: points with only one of them are left out.
+	status, body = request(url.Values{"q": {marker + "make " + marker + "work"}, "limit": {"10"}})
+	if status != http.StatusOK {
+		t.Fatalf("make and work status = %d, body: %s", status, body)
+	}
+	if both := decodeList(body); both.Total != 1 || both.Items[0].ID != exactID {
+		t.Fatalf("make and work must be required together: %s", body)
 	}
 
 	params = url.Values{

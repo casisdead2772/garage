@@ -64,7 +64,7 @@ func TestAdminCreatePointHTTPScenarios(t *testing.T) {
 		"brand":"  Test brand  ","phone":"+48 505 550 102","website":"HTTP://Example.COM:80/docs",
 		"description":"  Created description  ","price_category":" economy ",
 		"opening_hours":"  Mo-Fr 09:00-18:00  ","address":"  Test address  ",
-		"latitude":53.901,"longitude":27.561
+		"latitude":53.901,"longitude":27.561,"time_zone":"Europe/Warsaw"
 	}`)
 
 	status, body := apiRequest(client, http.MethodPost, endpoint, staff.token, payload)
@@ -105,7 +105,7 @@ func TestAdminCreatePointHTTPScenarios(t *testing.T) {
 	assertNullableString(t, "created description", created.Description, "Created description")
 	assertNullableString(t, "created price", created.PriceCategory, "economy")
 	assertNullableString(t, "created address", created.Address, "Test address")
-	if created.City != "Город" || created.TimeZone != "UTC" || created.ClaimStatus != "unclaimed" || created.VerificationStatus != "unverified" {
+	if created.City != "Город" || created.TimeZone != "Europe/Warsaw" || created.ClaimStatus != "unclaimed" || created.VerificationStatus != "unverified" {
 		t.Fatalf("creation defaults were not applied: %s", body)
 	}
 
@@ -125,14 +125,15 @@ func TestAdminCreatePointHTTPScenarios(t *testing.T) {
 	assertStatus(t, status, body, http.StatusOK)
 
 	invalidPayloads := [][]byte{
-		[]byte(`{"category":"car_repair","address":"Address","latitude":53.9,"longitude":27.56}`),
-		[]byte(`{"name":"Test","category":"car_repair","address":"Address","latitude":91,"longitude":27.56}`),
+		[]byte(`{"category":"car_repair","address":"Address","latitude":53.9,"longitude":27.56,"time_zone":"Europe/Warsaw"}`),
+		[]byte(`{"name":"Test","category":"car_repair","address":"Address","latitude":91,"longitude":27.56,"time_zone":"Europe/Warsaw"}`),
 		[]byte(`{"name":"Test","category":"car_repair","address":"Address","latitude":53.9,"longitude":27.56,"time_zone":"Invalid/Zone"}`),
+		[]byte(`{"name":"No time zone","category":"car_repair","address":"Address","latitude":53.9,"longitude":27.56}`),
 		[]byte(`{"name":"Local timezone","category":"car_repair","address":"Address","latitude":53.9,"longitude":27.56,"time_zone":"Local"}`),
-		[]byte(`{"name":"Both hours","category":"car_repair","address":"Address","latitude":53.9,"longitude":27.56,"opening_hours":"Mo-Fr 09:00-18:00","opening_hours_rules":[]}`),
-		[]byte(`{"name":"Null hours","category":"car_repair","address":"Address","latitude":53.9,"longitude":27.56,"opening_hours":null}`),
-		[]byte(`{"name":"Null rules","category":"car_repair","address":"Address","latitude":53.9,"longitude":27.56,"opening_hours_rules":null}`),
-		[]byte(`{"name":"Unknown field","category":"car_repair","address":"Address","latitude":53.9,"longitude":27.56,"claim_status":"claimed"}`),
+		[]byte(`{"name":"Both hours","category":"car_repair","address":"Address","latitude":53.9,"longitude":27.56,"time_zone":"Europe/Warsaw","opening_hours":"Mo-Fr 09:00-18:00","opening_hours_rules":[]}`),
+		[]byte(`{"name":"Null hours","category":"car_repair","address":"Address","latitude":53.9,"longitude":27.56,"time_zone":"Europe/Warsaw","opening_hours":null}`),
+		[]byte(`{"name":"Null rules","category":"car_repair","address":"Address","latitude":53.9,"longitude":27.56,"time_zone":"Europe/Warsaw","opening_hours_rules":null}`),
+		[]byte(`{"name":"Unknown field","category":"car_repair","address":"Address","latitude":53.9,"longitude":27.56,"time_zone":"Europe/Warsaw","claim_status":"claimed"}`),
 	}
 	for _, invalid := range invalidPayloads {
 		status, body = apiRequest(client, http.MethodPost, endpoint, admin.token, invalid)

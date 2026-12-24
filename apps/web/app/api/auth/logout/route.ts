@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
-import { REFRESH_COOKIE, apiBaseUrl, clearAuthCookies } from "../../../../lib/auth";
+import { REFRESH_COOKIE, apiBaseUrl, clearAuthCookies } from "@/lib/auth";
 
 export async function POST() {
   const refresh = (await cookies()).get(REFRESH_COOKIE)?.value;

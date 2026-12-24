@@ -24,6 +24,7 @@ export type ServiceProfilePoint = {
   claim_status: "unclaimed" | "pending" | "claimed";
   verification_status: "unverified" | "verified" | "rejected";
   is_active: boolean;
+  quality_flags: string[];
   membership_role: MembershipRole;
   created_at: string;
   updated_at: string;
@@ -70,10 +71,58 @@ export const MEMBERSHIP_ROLE_LABELS: Record<MembershipRole, string> = {
   staff: "Сотрудник",
 };
 
+/** The card has no exact place yet: the city centre was used when it was created. */
+export function hasApproximateLocation(point: Pick<ServiceProfilePoint, "quality_flags">): boolean {
+  return point.quality_flags.includes("approximate_location");
+}
+
+export function canEditCard(point: Pick<ServiceProfilePoint, "membership_role">): boolean {
+  return point.membership_role !== "staff";
+}
+
+export type ClaimablePhone = { id: string; masked: string; label: string };
+
+export type ClaimablePoint = {
+  id: string;
+  name: string;
+  category: AutoServicePointCategory;
+  address: string;
+  city: string;
+  phones: ClaimablePhone[];
+  ownership: "free" | "owned" | "yours";
+};
+
+export type AppealStatus = "sent" | "under_review" | "approved" | "declined";
+
+export type OwnAppeal = {
+  id: string;
+  point_id: string;
+  point_name: string;
+  status: AppealStatus;
+  owner_deadline: string | null;
+  decision_comment: string;
+  decided_at: string | null;
+  created_at: string;
+};
+
+/** What the current owner sees about an appeal: no contacts or documents of the applicant. */
+export type OwnerAppeal = Pick<OwnAppeal, "id" | "status" | "owner_deadline" | "created_at"> & { owner_response: string };
+
+export type ServiceMember = {
+  user_id: string;
+  phone: string;
+  display_name: string;
+  role: MembershipRole;
+  is_you: boolean;
+  created_at: string;
+};
+
+export type ServiceInvitation = { id: string; phone: string; role: MembershipRole; created_at: string };
+
 export const TAG_STATUS_LABELS: Record<ServicePointTag["status"], string> = {
-  verified: "✓ Подтверждена",
-  pending: "◷ На проверке",
-  rejected: "× Отклонена",
+  verified: "Подтверждена",
+  pending: "На проверке",
+  rejected: "Отклонена",
 };
 
 export function serviceDisplayName(point: Pick<ServiceProfilePoint, "name" | "name_ru">): string {

@@ -1,29 +1,14 @@
 package search
 
-import (
-	"strings"
-	"unicode"
-)
-
-var searchTokenSynonyms = map[string]string{
-	"бмв":      "bmw",
-	"мерседес": "mercedes-benz",
-	"рейка":    "реек",
-	"рейки":    "реек",
-	"рейке":    "реек",
-	"рейку":    "реек",
-	"рейкой":   "реек",
-}
-
 type RadiusFilter struct {
 	Latitude     float64
 	Longitude    float64
 	RadiusMeters float64
 }
 
+// Query is a search request: the text as typed and the filters chosen in the interface.
 type Query struct {
 	Text              string
-	SearchText        string
 	Categories        []string
 	Tags              []string
 	Makes             []string
@@ -34,25 +19,73 @@ type Query struct {
 	ExcludeDuplicates bool
 	OpenNow           bool
 	Radius            *RadiusFilter
-	Limit             int
-	RawCursor         string
-	Cursor            *Cursor
-	FilterHash        string
-	Weights           Weights
+	// CarMake is the make of the customer's car as free text. It raises matching services and hides nothing.
+	CarMake    string
+	Limit      int
+	RawCursor  string
+	Cursor     *Cursor
+	FilterHash string
+	Weights    Weights
 }
 
-func normalizeSearchQuery(value string) string {
-	tokens := strings.Fields(value)
-	normalized := make([]string, 0, len(tokens))
-	for _, token := range tokens {
-		token = strings.ToLower(strings.TrimFunc(token, unicode.IsPunct))
-		if token == "" {
-			continue
-		}
-		if synonym, ok := searchTokenSynonyms[token]; ok {
-			token = synonym
-		}
-		normalized = append(normalized, token)
-	}
-	return strings.Join(normalized, " ")
+// Hours conditions recognised in the text.
+const (
+	HoursNow      = "now"
+	HoursToday    = "today"
+	HoursTomorrow = "tomorrow"
+	HoursSaturday = "saturday"
+	HoursSunday   = "sunday"
+	HoursWeekend  = "weekend"
+	HoursNight    = "night"
+	HoursAlways   = "always"
+)
+
+// TagGroup is one recognised work or make. Any of its tags satisfies the condition: an ambiguous
+// word such as "то" has several.
+type TagGroup struct {
+	TagIDs []string
+	// Categories of services that do the work by definition.
+	Categories []string
+	// Offer is a tsquery for names of offers without a work tag.
+	Offer string
+	// Mention is a tsquery for services that only name the work or the make in their text.
+	Mention string
+}
+
+type AreaGroup struct {
+	Areas []RadiusFilter
+	// Mention is a tsquery for services that name the area themselves.
+	Mention string
+}
+
+// Plan is the understood text. All conditions are required together, except Name: a service whose
+// name contains the whole query is always a result.
+type Plan struct {
+	Works       []TagGroup
+	Makes       []TagGroup
+	Areas       []AreaGroup
+	Categories  []string
+	Words       []string // tsquery expressions
+	Hours       []string
+	PhoneSuffix string
+	Name        string
+	Cheap       bool
+	Near        bool
+	// CarMakeID raises services that work with the customer's car.
+	CarMakeID string
+	// Nothing is set for a text without a single searchable word.
+	Nothing bool
+}
+
+// HasText reports whether the plan selects services by anything typed.
+func (p Plan) HasText() bool {
+	return len(p.Works)+len(p.Makes)+len(p.Areas)+len(p.Categories)+len(p.Words) > 0 || p.PhoneSuffix != "" || p.Name != ""
+}
+
+// Weights come from the configuration and scale the parts of the score.
+type Weights struct {
+	Name        float64
+	VehicleMake float64
+	Work        float64
+	Text        float64
 }

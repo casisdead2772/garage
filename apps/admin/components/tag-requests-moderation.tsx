@@ -1,162 +1,92 @@
 'use client';
 
+import { ExternalLink } from 'lucide-react';
 import Link from 'next/link';
-import { appConfig } from '@/config/app';
-import { useRouter } from 'next/navigation';
-import { useState } from 'react';
-import {
-  TAG_REQUEST_STATUS_LABELS,
-  type TagRequest,
-} from '@/lib/tag-requests';
+import { toast } from 'sonner';
+import { DetailList } from '@/components/detail-list';
+import { ModerationDecision, type Decision } from '@/components/moderation-decision';
+import { ModerationQueue } from '@/components/moderation-queue';
+import { TagRequestStatusLabel } from '@/components/status-labels';
+import { Card } from '@/components/ui/card';
+import { apiRequest } from '@/lib/api-client';
+import { externalUrl } from '@/lib/external-url';
+import { formatDateTime } from '@/lib/format';
+import type { TagRequest, TagRequestStatus } from '@/lib/tag-requests';
 
-type ApiError = { error?: { message?: string }; message?: string };
+const REASONS = [
+  'Ссылка не открывается',
+  'По ссылке нет подтверждения',
+  'Подтверждение относится к другому сервису',
+];
 
-function requestKey(item: TagRequest): string {
-  return `${item.point.id}:${item.tag.id}`;
+function tagKind(tag: TagRequest['tag']): string {
+  if (tag.kind === 'vehicle_make') return 'Марка';
+  return tag.level === 'specialized' ? 'Профильная работа' : 'Базовая работа';
 }
 
-function formatDate(value: string): string {
-  return new Intl.DateTimeFormat(appConfig.regional.locale, {
-    dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC',
-  }).format(new Date(value));
-}
+function TagRequestCard({ item, onDecided }: { item: TagRequest; onDecided: () => void }) {
+  const tagName = item.tag.name_ru || item.tag.slug;
+  const evidenceUrl = externalUrl(item.evidence.url);
+  const requester = item.requester ? [item.requester.display_name, item.requester.phone].filter(Boolean).join(', ') : '';
 
-function externalUrl(value: string): string | null {
-  try {
-    const url = new URL(value);
-    return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : null;
-  } catch {
-    return null;
-  }
-}
-
-export function TagRequestsModeration({ items }: { items: TagRequest[] }) {
-  const router = useRouter();
-  const [reasons, setReasons] = useState<Record<string, string>>({});
-  const [action, setAction] = useState('');
-  const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
-
-  async function decide(item: TagRequest, decision: 'approve' | 'reject') {
-    const key = requestKey(item);
-    const reason = (reasons[key] ?? '').trim();
-    if (decision === 'reject' && !reason) {
-      setError('Укажите причину отклонения специализации или марки.');
-      setNotice('');
-      return;
-    }
-
-    setAction(`${key}:${decision}`);
-    setError('');
-    setNotice('');
-    try {
-      const response = await fetch(
-        `/api/tag-requests/${encodeURIComponent(item.point.id)}/${encodeURIComponent(item.tag.id)}/${decision}`,
-        {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify(decision === 'reject' ? { reason } : {}),
-        },
-      );
-      if (response.status === 401) {
-        router.push('/login?next=/tag-requests');
-        return;
-      }
-      const body = await response.json().catch(() => null) as ApiError | null;
-      if (response.status === 403) {
-        throw new Error(body?.error?.message || body?.message || 'Недостаточно прав: требуется роль admin.');
-      }
-      if (!response.ok) {
-        throw new Error(body?.error?.message || body?.message || 'Не удалось сохранить решение.');
-      }
-      setNotice(decision === 'approve' ? 'Специализация или марка подтверждена.' : 'Специализация или марка отклонена.');
-      router.refresh();
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Не удалось сохранить решение.');
-    } finally {
-      setAction('');
-    }
+  async function decide(decision: Decision, reason: string) {
+    const path = `/api/tag-requests/${encodeURIComponent(item.point.id)}/${encodeURIComponent(item.tag.id)}/${decision}`;
+    await apiRequest<TagRequest>(path, {
+      method: 'POST',
+      body: decision === 'reject' ? { reason } : {},
+      messages: { 409: 'Заявку уже рассмотрели, или сервис либо тег отключён. Обновите очередь.' },
+    });
+    toast.success(decision === 'approve' ? `Подтверждено: ${tagName}` : `Отклонено: ${tagName}`);
+    onDecided();
   }
 
   return (
-    <>
-      {error && <p className="form-error" role="alert">{error}</p>}
-      {notice && <p className="success-message" role="status">{notice}</p>}
-      {items.length === 0 && (
-        <section className="empty-state">
-          <h2>В этом статусе заявок нет</h2>
-          <p>Выберите другой статус или дождитесь новых заявок на подтверждение специализации или марки.</p>
-        </section>
-      )}
-      <div className="claims-list">
-        {items.map((item) => {
-          const key = requestKey(item);
-          const evidenceUrl = externalUrl(item.evidence.url);
-          const tagName = item.tag.name_ru || item.tag.slug || item.tag.id;
-          const tagKind = item.tag.kind === 'vehicle_make'
-            ? 'Марка'
-            : item.tag.level === 'specialized' ? 'Профильная работа' : 'Базовая работа';
-          const requesterName = item.requester
-            ? [item.requester.display_name, item.requester.phone].filter(Boolean).join(' · ')
-            : '';
-          return (
-            <article className="claim-item" key={key}>
-              <div className="claim-item__heading">
-                <div>
-                  <p className="eyebrow">{tagKind}: {tagName}</p>
-                  <h2>
-                    <Link href={`/services/${item.point.id}`}>{item.point.name || item.point.id}</Link>
-                  </h2>
-                  <p className="record-id">point_id: {item.point.id} · tag_id: {item.tag.id}</p>
-                </div>
-                <span className={`status-pill status-pill--${item.status}`}>
-                  {TAG_REQUEST_STATUS_LABELS[item.status]}
-                </span>
-              </div>
-              <dl className="claim-meta">
-                <div><dt>Заявитель</dt><dd>{requesterName || item.requester?.id || '—'}</dd></div>
-                <div><dt>Тег</dt><dd>{tagName}</dd></div>
-                <div><dt>Создана</dt><dd>{formatDate(item.created_at)}</dd></div>
-              </dl>
-              <div className="claim-comment">
-                <strong>Подтверждение: </strong>
-                {evidenceUrl ? (
-                  <a href={evidenceUrl} target="_blank" rel="noreferrer">Открыть evidence URL</a>
-                ) : item.evidence.url || 'URL не указан'}
-                {item.evidence.comment && <p className="evidence-comment">{item.evidence.comment}</p>}
-              </div>
-              {item.rejection_reason && (
-                <p className="claim-decision"><strong>Причина отклонения:</strong> {item.rejection_reason}</p>
-              )}
-              {item.status === 'pending' && (
-                <div className="decision-form">
-                  <label className="form-field">
-                    <span>Причина отклонения *</span>
-                    <textarea
-                      value={reasons[key] ?? ''}
-                      onChange={(event) => setReasons((current) => ({ ...current, [key]: event.target.value }))}
-                      maxLength={2000}
-                      rows={3}
-                      placeholder="Обязательна только при отклонении"
-                      disabled={Boolean(action)}
-                    />
-                  </label>
-                  <div className="decision-actions">
-                    <button className="button" type="button" disabled={Boolean(action)}
-                      onClick={() => decide(item, 'approve')}>
-                      {action === `${key}:approve` ? 'Сохраняем…' : 'Подтвердить'}
-                    </button>
-                    <button className="button button--danger" type="button" disabled={Boolean(action)}
-                      onClick={() => decide(item, 'reject')}>
-                      {action === `${key}:reject` ? 'Сохраняем…' : 'Отклонить'}
-                    </button>
-                  </div>
-                </div>
-              )}
-            </article>
-          );
-        })}
+    <Card>
+      <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="break-words text-lg font-bold tracking-[-0.02em]">{tagName}</h2>
+          <p className="mt-1 text-sm text-muted">
+            {tagKind(item.tag)} для{' '}
+            <Link className="font-semibold text-brand" href={`/services/${item.point.id}`} prefetch={false}>{item.point.name || 'сервиса без названия'}</Link>
+          </p>
+        </div>
+        <TagRequestStatusLabel status={item.status} />
       </div>
-    </>
+      <DetailList
+        className="sm:grid-cols-3"
+        items={[
+          {
+            label: 'Подтверждение',
+            value: evidenceUrl ? (
+              <a className="inline-flex min-h-11 items-center gap-2 text-brand" href={evidenceUrl} target="_blank" rel="noreferrer">
+                Открыть {new URL(evidenceUrl).hostname}<ExternalLink className="size-4 shrink-0" aria-hidden="true" />
+              </a>
+            ) : item.evidence.url || 'Ссылки нет',
+          },
+          { label: 'Заявитель', value: requester || '—' },
+          { label: 'Создана', value: formatDateTime(item.created_at) },
+          ...(item.evidence.comment ? [{ label: 'Комментарий заявителя', value: item.evidence.comment }] : []),
+          ...(item.rejection_reason ? [{ label: 'Причина отклонения', value: item.rejection_reason }] : []),
+          ...(item.verified_at ? [{ label: 'Рассмотрена', value: formatDateTime(item.verified_at) }] : []),
+        ]}
+      />
+      {item.status === 'pending' && (
+        <ModerationDecision approveLabel="Подтвердить" reasonRequired reasonTemplates={REASONS} onDecide={decide} />
+      )}
+    </Card>
+  );
+}
+
+export function TagRequestsModeration({ items, total, status }: { items: TagRequest[]; total: number; status: TagRequestStatus }) {
+  return (
+    <ModerationQueue
+      items={items}
+      total={total}
+      pending={status === 'pending'}
+      emptyText="Заявки отправляют владельцы сервисов из своего кабинета."
+      // A rejected request can be sent again for the same point and tag, with a new creation time.
+      getKey={(item) => `${item.point.id}:${item.tag.id}:${item.created_at}`}
+      RequestCard={TagRequestCard}
+    />
   );
 }

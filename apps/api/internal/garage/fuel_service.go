@@ -63,6 +63,11 @@ func loadFuelEntry(ctx context.Context, db querier, userID, entryID, currency st
 	}
 	for _, entry := range entries {
 		if entry.ID == entryID {
+			files, err := loadFiles(ctx, db, vehicleID)
+			if err != nil {
+				return FuelEntry{}, err
+			}
+			entry.Files = files.of(entry.ID)
 			return entry, nil
 		}
 	}

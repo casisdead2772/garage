@@ -5,13 +5,18 @@ server:
     - http://localhost:3000
     - http://localhost:3001
 upload_dir: uploads
+private_dir: private
 regional:
   currency: PLN
   time_zone: Europe/Warsaw
 search:
-  language: polish
   weights:
     name: 20
     vehicle_make: 20
     work: 20
     text: 20
+notifications:
+  # The public address of the web site, used in links. Production requires https.
+  public_url: http://localhost:3000
+  # The sender name registered with the SMS provider.
+  sms_from: Garage

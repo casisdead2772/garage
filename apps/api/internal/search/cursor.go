@@ -10,16 +10,18 @@ import (
 	"strings"
 )
 
-const CursorVersion = 2
+const CursorVersion = 3
 
+// Cursor points at the last item of a page. It also fixes what must not change between pages:
+// the moment used for "open now" and the condition that was dropped to get results.
 type Cursor struct {
-	Version          int     `json:"v"`
-	FilterHash       string  `json:"f"`
-	Rank             float64 `json:"r"`
-	DistanceMeters   float64 `json:"d"`
-	VerificationRank int     `json:"vr"`
-	CompletenessRank int     `json:"cr"`
-	ID               string  `json:"id"`
+	Version        int     `json:"v"`
+	FilterHash     string  `json:"f"`
+	At             int64   `json:"t"`
+	Dropped        int     `json:"x"`
+	Score          float64 `json:"s"`
+	DistanceMeters float64 `json:"d"`
+	ID             string  `json:"id"`
 }
 
 func (q Query) filterHash() (string, error) {
@@ -57,6 +59,7 @@ func (q Query) filterHash() (string, error) {
 		ExcludeDuplicates bool       `json:"exclude_duplicates"`
 		OpenNow           bool       `json:"open_now"`
 		Radius            *geoFilter `json:"radius"`
+		CarMake           string     `json:"car_make"`
 	}{
 		Query:             q.Text,
 		Categories:        q.Categories,
@@ -69,6 +72,7 @@ func (q Query) filterHash() (string, error) {
 		ExcludeDuplicates: q.ExcludeDuplicates,
 		OpenNow:           q.OpenNow,
 		Radius:            radius,
+		CarMake:           q.CarMake,
 	})
 	if err != nil {
 		return "", fmt.Errorf("encode cursor filters: %w", err)
@@ -90,10 +94,9 @@ func decodeCursor(value string, filterHash string) (*Cursor, error) {
 		return nil, fmt.Errorf("decode cursor payload: %w", err)
 	}
 	if cursor.Version != CursorVersion || cursor.FilterHash != filterHash || !isUUID(cursor.ID) ||
-		math.IsNaN(cursor.Rank) || math.IsInf(cursor.Rank, 0) ||
+		math.IsNaN(cursor.Score) || math.IsInf(cursor.Score, 0) ||
 		math.IsNaN(cursor.DistanceMeters) || math.IsInf(cursor.DistanceMeters, 0) ||
-		cursor.VerificationRank < 0 || cursor.VerificationRank > 1 ||
-		cursor.CompletenessRank < 0 || cursor.CompletenessRank > 4 {
+		cursor.At <= 0 || cursor.Dropped < -1 || cursor.Dropped >= maxTokens {
 		return nil, fmt.Errorf("cursor is invalid or belongs to different filters")
 	}
 	return &cursor, nil

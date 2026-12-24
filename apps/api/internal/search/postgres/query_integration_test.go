@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"os"
 	"reflect"
-	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -106,20 +106,16 @@ func TestPriceCategoryAndOpenNowPostgreSQLConditions(t *testing.T) {
 		addRule(endBoundaryID, localWeekday, false, catalogMinuteTime(localMinute-1), catalogMinuteTime(localMinute))
 	}
 
-	query := search.Query{PriceCategory: "economy", OpenNow: true}
-	whereConditions, args := conditions(query, false)
-	whereConditions = append(whereConditions, "s.name LIKE 'catalog-filter-%'")
-	var total int
-	if err := tx.QueryRow(ctx,
-		"SELECT count(*) FROM auto_service_points s WHERE "+strings.Join(whereConditions, " AND "), args...,
-	).Scan(&total); err != nil {
+	// The transaction clock is the clock of the rules above.
+	var now time.Time
+	if err := tx.QueryRow(ctx, "SELECT CURRENT_TIMESTAMP").Scan(&now); err != nil {
 		t.Fatal(err)
 	}
-	listConditions, listArgs := conditions(query, true)
-	listConditions = append(listConditions, "s.name LIKE 'catalog-filter-%'")
-	rows, err := tx.Query(ctx,
-		"SELECT s.name FROM auto_service_points s WHERE "+strings.Join(listConditions, " AND ")+" ORDER BY s.name", listArgs...,
-	)
+	sql, args := scoredPoints(search.Query{PriceCategory: "economy", OpenNow: true}, search.Plan{}, now)
+	rows, err := tx.Query(ctx, sql+`
+		SELECT s.name FROM scored JOIN auto_service_points s ON s.id = scored.id
+		WHERE s.name LIKE 'catalog-filter-%' ORDER BY s.name
+	`, args.values...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,8 +137,8 @@ func TestPriceCategoryAndOpenNowPostgreSQLConditions(t *testing.T) {
 		"catalog-filter-kiritimati-full-day",
 		"catalog-filter-start-boundary",
 	}
-	if !reflect.DeepEqual(names, expected) || total != len(expected) {
-		t.Fatalf("filtered names/total = %#v/%d, want %#v/%d", names, total, expected, len(expected))
+	if !reflect.DeepEqual(names, expected) {
+		t.Fatalf("filtered names = %#v, want %#v", names, expected)
 	}
 }
 

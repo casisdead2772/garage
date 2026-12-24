@@ -7,17 +7,16 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"net/netip"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"pasat/apps/api/internal/messaging"
 )
 
-const (
-	otpTTL             = 10 * time.Minute
-	otpRequestInterval = 30 * time.Second
-	otpHourlyLimit     = 10
-)
+const otpTTL = 10 * time.Minute
 
 var (
 	errOTPProviderNotConfigured = errors.New("otp provider is not configured")
@@ -36,6 +35,18 @@ type TestOTPSender struct {
 }
 
 func (s TestOTPSender) SendOTP(context.Context, string, string) error { return nil }
+
+// MessageOTPSender sends the code through the sender shared with claims and notifications.
+type MessageOTPSender struct {
+	Sender messaging.Sender
+}
+
+func (s MessageOTPSender) SendOTP(ctx context.Context, phone, code string) error {
+	return s.Sender.Send(ctx, messaging.Message{
+		To: phone, Purpose: messaging.PurposeLoginCode,
+		Text: code + " — код для входа в Garage. Никому его не сообщайте.",
+	})
+}
 
 type User struct {
 	ID          string   `json:"id"`
@@ -71,27 +82,10 @@ func newService(pool *pgxpool.Pool, tokens *TokenManager, sender OTPSender, test
 	}
 }
 
-func (s *service) requestOTP(ctx context.Context, phone string) (string, error) {
+func (s *service) requestOTP(ctx context.Context, phone string, network netip.Addr) (string, error) {
 	if s.sender == nil {
 		return "", errOTPProviderNotConfigured
 	}
-
-	challengeID, createdAt, err := s.store.latestOTPChallenge(ctx, phone)
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return "", fmt.Errorf("find latest otp challenge: %w", err)
-	}
-	if err == nil && time.Since(createdAt) < otpRequestInterval {
-		return challengeID, nil
-	}
-
-	recentRequests, err := s.store.countRecentOTPChallenges(ctx, phone)
-	if err != nil {
-		return "", fmt.Errorf("count otp challenges: %w", err)
-	}
-	if recentRequests >= otpHourlyLimit {
-		return challengeID, nil
-	}
-
 	code := s.testCode
 	if code == "" {
 		value, err := rand.Int(rand.Reader, big.NewInt(1000000))
@@ -100,14 +94,70 @@ func (s *service) requestOTP(ctx context.Context, phone string) (string, error) 
 		}
 		code = fmt.Sprintf("%06d", value.Int64())
 	}
-	challengeID, err = s.store.createOTPChallenge(ctx, phone, s.tokens.OTPHash(phone, code), otpTTL)
-	if err != nil {
-		return "", fmt.Errorf("create otp challenge: %w", err)
+
+	challengeID, created, err := s.reserveOTPChallenge(ctx, phone, network, s.tokens.OTPHash(phone, code))
+	if err != nil || !created {
+		return challengeID, err
 	}
 	if err := s.sender.SendOTP(ctx, phone, code); err != nil {
+		// Nobody has this code. The request still counts, or a failing
+		// provider could be called without any limit.
+		if err := s.store.discardOTPChallenge(context.WithoutCancel(ctx), challengeID); err != nil {
+			return "", fmt.Errorf("discard unsent otp challenge: %w", err)
+		}
 		return "", errOTPProviderUnavailable
 	}
 	return challengeID, nil
+}
+
+// reserveOTPChallenge checks the limits and creates the challenge as one step.
+// created is false when a code was sent a moment ago and is still usable.
+func (s *service) reserveOTPChallenge(ctx context.Context, phone string, network netip.Addr, codeHash []byte) (id string, created bool, err error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return "", false, fmt.Errorf("begin otp request: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	if err := s.store.lockOTPRequests(ctx, tx, phone, network); err != nil {
+		return "", false, err
+	}
+	byPhone, err := s.store.otpUsage(ctx, tx, "phone", phone)
+	if err != nil {
+		return "", false, err
+	}
+	if intervalErr := byPhone.checkInterval(); intervalErr != nil {
+		id, err := s.store.latestUsableOTPChallenge(ctx, tx, phone, otpRequestInterval)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", false, intervalErr
+		}
+		if err != nil {
+			return "", false, fmt.Errorf("find latest otp challenge: %w", err)
+		}
+		return id, false, nil
+	}
+	if err := byPhone.check(otpPhoneHourLimit, otpPhoneDayLimit); err != nil {
+		return "", false, err
+	}
+	byNetwork, err := s.store.otpUsage(ctx, tx, "request_ip", network)
+	if err != nil {
+		return "", false, err
+	}
+	if err := byNetwork.check(otpIPHourLimit, otpIPDayLimit); err != nil {
+		return "", false, err
+	}
+
+	id, err = s.store.createOTPChallenge(ctx, tx, phone, codeHash, network, otpTTL)
+	if err != nil {
+		return "", false, fmt.Errorf("create otp challenge: %w", err)
+	}
+	if err := s.store.forgetOldNetworks(ctx, tx); err != nil {
+		return "", false, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return "", false, fmt.Errorf("commit otp request: %w", err)
+	}
+	return id, true, nil
 }
 
 func (s *service) verifyOTP(ctx context.Context, challengeID, code string) (AuthResponse, error) {

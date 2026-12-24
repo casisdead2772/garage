@@ -5,7 +5,9 @@ package config
 import (
 	"fmt"
 	"math"
+	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -14,13 +16,18 @@ import (
 )
 
 const developmentAuthSecret = "garage-local-development-secret-change-before-production"
+const developmentProxySecret = "garage-local-development-proxy-secret-change-before-production"
 const DefaultUploadDir = "uploads"
+
+// DefaultPrivateDir holds documents that no public route may serve.
+const DefaultPrivateDir = "private"
 const DefaultCurrency = "PLN"
 const DefaultTimeZone = "Europe/Warsaw"
-const DefaultSearchLanguage = "polish"
+const DefaultPublicURL = "http://localhost:3000"
+const DefaultTelegramURL = "https://api.telegram.org"
 
+var telegramTokenPattern = regexp.MustCompile(`^[0-9]+:[A-Za-z0-9_-]+$`)
 var currencyPattern = regexp.MustCompile(`^[A-Z]{3}$`)
-var searchLanguagePattern = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 
 type SearchWeights struct {
 	Name        float64 `yaml:"name"`
@@ -40,12 +47,22 @@ type Config struct {
 	Environment     string
 	AuthTokenSecret string
 	OTPTestCode     string
-	UploadDir       string
-	SearchWeights   SearchWeights
-	Currency        string
-	TimeZone        string
-	Location        *time.Location
-	SearchLanguage  string
+	// ProxySharedSecret lets our web servers report the address of the browser.
+	ProxySharedSecret string
+	UploadDir         string
+	PrivateDir        string
+	SearchWeights     SearchWeights
+	Currency          string
+	TimeZone          string
+	Location          *time.Location
+	// PublicURL is the address of the web site used in links of notifications.
+	PublicURL string
+	// SMSGatewayURL is empty when messages are only logged (development).
+	SMSGatewayURL    string
+	SMSGatewayToken  string
+	SMSFrom          string
+	TelegramURL      string
+	TelegramBotToken string
 }
 
 type fileConfig struct {
@@ -55,27 +72,35 @@ type fileConfig struct {
 		AllowedOrigins []string `yaml:"allowed_origins"`
 	} `yaml:"server"`
 	UploadDir string `yaml:"upload_dir"`
-	Regional  struct {
+	// PrivateDir holds appeal documents. It must be outside UploadDir.
+	PrivateDir string `yaml:"private_dir"`
+	Regional   struct {
 		Currency string `yaml:"currency"`
 		TimeZone string `yaml:"time_zone"`
 	} `yaml:"regional"`
 	Search struct {
-		Language string        `yaml:"language"`
-		Weights  SearchWeights `yaml:"weights"`
+		Weights SearchWeights `yaml:"weights"`
 	} `yaml:"search"`
+	Notifications struct {
+		PublicURL   string `yaml:"public_url"`
+		SMSFrom     string `yaml:"sms_from"`
+		TelegramURL string `yaml:"telegram_url"`
+	} `yaml:"notifications"`
 }
 
 func defaultFileConfig() fileConfig {
 	cfg := fileConfig{
 		Environment: "development",
 		UploadDir:   DefaultUploadDir,
+		PrivateDir:  DefaultPrivateDir,
 	}
 	cfg.Server.Port = 8080
 	cfg.Server.AllowedOrigins = []string{"http://localhost:3000", "http://localhost:3001"}
 	cfg.Regional.Currency = DefaultCurrency
 	cfg.Regional.TimeZone = DefaultTimeZone
-	cfg.Search.Language = DefaultSearchLanguage
 	cfg.Search.Weights = DefaultSearchWeights()
+	cfg.Notifications.PublicURL = DefaultPublicURL
+	cfg.Notifications.TelegramURL = DefaultTelegramURL
 	return cfg
 }
 
@@ -96,17 +121,24 @@ func Load(path string) (*Config, error) {
 	}
 
 	cfg := &Config{
-		Port:            values.Server.Port,
-		DatabaseURL:     strings.TrimSpace(os.Getenv("DATABASE_URL")),
-		AllowedOrigins:  values.Server.AllowedOrigins,
-		Environment:     strings.TrimSpace(values.Environment),
-		AuthTokenSecret: strings.TrimSpace(os.Getenv("AUTH_TOKEN_SECRET")),
-		OTPTestCode:     strings.TrimSpace(os.Getenv("OTP_TEST_CODE")),
-		UploadDir:       strings.TrimSpace(values.UploadDir),
-		SearchWeights:   values.Search.Weights,
-		Currency:        strings.ToUpper(strings.TrimSpace(values.Regional.Currency)),
-		TimeZone:        strings.TrimSpace(values.Regional.TimeZone),
-		SearchLanguage:  strings.TrimSpace(values.Search.Language),
+		Port:              values.Server.Port,
+		DatabaseURL:       strings.TrimSpace(os.Getenv("DATABASE_URL")),
+		AllowedOrigins:    values.Server.AllowedOrigins,
+		Environment:       strings.TrimSpace(values.Environment),
+		AuthTokenSecret:   strings.TrimSpace(os.Getenv("AUTH_TOKEN_SECRET")),
+		OTPTestCode:       strings.TrimSpace(os.Getenv("OTP_TEST_CODE")),
+		ProxySharedSecret: strings.TrimSpace(os.Getenv("PROXY_SHARED_SECRET")),
+		UploadDir:         strings.TrimSpace(values.UploadDir),
+		PrivateDir:        strings.TrimSpace(values.PrivateDir),
+		SearchWeights:     values.Search.Weights,
+		Currency:          strings.ToUpper(strings.TrimSpace(values.Regional.Currency)),
+		TimeZone:          strings.TrimSpace(values.Regional.TimeZone),
+		PublicURL:         strings.TrimRight(strings.TrimSpace(values.Notifications.PublicURL), "/"),
+		SMSGatewayURL:     strings.TrimSpace(os.Getenv("SMS_GATEWAY_URL")),
+		SMSGatewayToken:   strings.TrimSpace(os.Getenv("SMS_GATEWAY_TOKEN")),
+		SMSFrom:           strings.TrimSpace(values.Notifications.SMSFrom),
+		TelegramURL:       strings.TrimRight(strings.TrimSpace(values.Notifications.TelegramURL), "/"),
+		TelegramBotToken:  strings.TrimSpace(os.Getenv("TELEGRAM_BOT_TOKEN")),
 	}
 
 	if cfg.Port < 1 || cfg.Port > 65535 {
@@ -118,6 +150,9 @@ func Load(path string) (*Config, error) {
 	if cfg.UploadDir == "" {
 		return nil, fmt.Errorf("upload_dir must not be empty")
 	}
+	if cfg.PrivateDir == "" || insideDir(cfg.UploadDir, cfg.PrivateDir) {
+		return nil, fmt.Errorf("private_dir must be set and must be outside upload_dir")
+	}
 	if !currencyPattern.MatchString(cfg.Currency) {
 		return nil, fmt.Errorf("regional.currency must be a three-letter ISO 4217 code")
 	}
@@ -126,17 +161,16 @@ func Load(path string) (*Config, error) {
 		return nil, fmt.Errorf("invalid regional.time_zone %q: %w", cfg.TimeZone, err)
 	}
 	cfg.Location = location
-	if !searchLanguagePattern.MatchString(cfg.SearchLanguage) {
-		return nil, fmt.Errorf("search.language must be a PostgreSQL text search configuration name")
-	}
 	if err := validateSearchWeights(cfg.SearchWeights); err != nil {
 		return nil, err
 	}
 	if cfg.DatabaseURL == "" {
 		return nil, fmt.Errorf("DATABASE_URL is required")
 	}
-	if cfg.Environment == "" {
-		return nil, fmt.Errorf("environment must not be empty")
+	// Only known names are accepted: a misspelled "production" would otherwise
+	// run with the development secret and the shared test code.
+	if cfg.Environment != "development" && cfg.Environment != "test" && cfg.Environment != "production" {
+		return nil, fmt.Errorf("environment must be development, test or production")
 	}
 	if cfg.AuthTokenSecret == "" && cfg.Environment != "production" {
 		cfg.AuthTokenSecret = developmentAuthSecret
@@ -153,8 +187,53 @@ func Load(path string) (*Config, error) {
 	if cfg.Environment == "production" && cfg.AuthTokenSecret == developmentAuthSecret {
 		return nil, fmt.Errorf("AUTH_TOKEN_SECRET must be replaced in production")
 	}
+	if cfg.ProxySharedSecret == "" && cfg.Environment != "production" {
+		cfg.ProxySharedSecret = developmentProxySecret
+	}
+	if cfg.Environment == "production" && cfg.ProxySharedSecret == developmentProxySecret {
+		return nil, fmt.Errorf("PROXY_SHARED_SECRET must be replaced in production")
+	}
+	if len(cfg.ProxySharedSecret) < 32 {
+		return nil, fmt.Errorf("PROXY_SHARED_SECRET must contain at least 32 characters")
+	}
+
+	if err := validateNotifications(cfg); err != nil {
+		return nil, err
+	}
 
 	return cfg, nil
+}
+
+// validateNotifications never puts a value of a secret into its error.
+func validateNotifications(cfg *Config) error {
+	production := cfg.Environment == "production"
+	if !validURL(cfg.PublicURL, production) {
+		return fmt.Errorf("notifications.public_url must be an absolute URL, with https in production")
+	}
+	if !validURL(cfg.TelegramURL, production) {
+		return fmt.Errorf("notifications.telegram_url must be an absolute URL, with https in production")
+	}
+	// Sign-in codes are sent only by SMS, so production cannot work without a gateway.
+	if production && cfg.SMSGatewayURL == "" {
+		return fmt.Errorf("SMS_GATEWAY_URL is required in production: sign-in codes are sent by SMS")
+	}
+	if cfg.SMSGatewayURL != "" && !validURL(cfg.SMSGatewayURL, production) {
+		return fmt.Errorf("SMS_GATEWAY_URL must be an absolute URL, with https in production")
+	}
+	if cfg.TelegramBotToken != "" && !telegramTokenPattern.MatchString(cfg.TelegramBotToken) {
+		return fmt.Errorf("TELEGRAM_BOT_TOKEN has an invalid format")
+	}
+	return nil
+}
+
+func validURL(value string, requireHTTPS bool) bool {
+	parsed, err := url.Parse(value)
+	return err == nil && parsed.Host != "" && (parsed.Scheme == "https" || !requireHTTPS && parsed.Scheme == "http")
+}
+
+func insideDir(parent, child string) bool {
+	relative, err := filepath.Rel(filepath.Clean(parent), filepath.Clean(child))
+	return err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator))
 }
 
 func validateSearchWeights(weights SearchWeights) error {

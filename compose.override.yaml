@@ -3,6 +3,7 @@ services:
     build:
       target: development
     environment:
+      API_INTERNAL_URL: http://api:8080
       NEXT_PUBLIC_YANDEX_MAPS_API_KEY: ${YANDEX_MAPS_API_KEY:-}
     develop:
       watch:
@@ -16,3 +17,16 @@ services:
           action: rebuild
         - path: ./apps/web/package-lock.json
           action: rebuild
+  admin:
+    environment:
+      # Shown on the login page. Kept out of compose.yaml so production never gets it.
+      DEV_LOGIN_PHONE: "+48501002003"
+      DEV_LOGIN_CODE: ${OTP_TEST_CODE:-}
+  # Shows outgoing SMS at http://localhost:18025. Starts only with its profile,
+  # see COMPOSE_PROFILES in .env.example; the stack does not depend on it.
+  buggregator:
+    image: ghcr.io/buggregator/server:2.23.0
+    profiles: [buggregator]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${BUGGREGATOR_PORT:-18025}:8000"

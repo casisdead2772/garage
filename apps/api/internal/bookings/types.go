@@ -24,29 +24,40 @@ type Service struct {
 }
 
 type Slot struct {
-	ID                string    `json:"id"`
-	BookingResourceID string    `json:"booking_resource_id"`
-	ResourceName      string    `json:"resource_name"`
-	StartsAt          time.Time `json:"starts_at"`
-	EndsAt            time.Time `json:"ends_at"`
+	StartsAt time.Time `json:"starts_at"`
+	EndsAt   time.Time `json:"ends_at"`
 }
 
 type SlotsResponse struct {
 	Items    []Slot    `json:"items"`
 	Services []Service `json:"services"`
 	TimeZone string    `json:"time_zone"`
+	// SlotDurationMinutes is the usual length of a visit without an offer.
+	SlotDurationMinutes int `json:"slot_duration_minutes"`
+}
+
+// servicePoint is what both sides need to show the visit without other requests.
+type servicePoint struct {
+	ServiceName           string  `json:"service_name"`
+	ServicePointName      string  `json:"service_point_name"`
+	TimeZone              string  `json:"time_zone"`
+	ServicePointPhone     string  `json:"service_point_phone"`
+	ServicePointAddress   string  `json:"service_point_address"`
+	ServicePointLatitude  float64 `json:"service_point_latitude"`
+	ServicePointLongitude float64 `json:"service_point_longitude"`
 }
 
 type Booking struct {
 	ID                 string     `json:"id"`
 	AutoServicePointID string     `json:"auto_service_point_id"`
 	BookingResourceID  string     `json:"booking_resource_id"`
-	SlotID             string     `json:"slot_id"`
 	ServiceID          string     `json:"service_id"`
 	ClientID           string     `json:"client_id"`
 	CustomerName       string     `json:"customer_name"`
 	CustomerPhone      string     `json:"customer_phone"`
+	GarageVehicleID    *string    `json:"garage_vehicle_id"`
 	VehicleDescription string     `json:"vehicle_description"`
+	VehiclePlate       string     `json:"vehicle_plate"`
 	Comment            string     `json:"comment"`
 	StartsAt           time.Time  `json:"starts_at"`
 	EndsAt             time.Time  `json:"ends_at"`
@@ -56,9 +67,7 @@ type Booking struct {
 	Version            int        `json:"version"`
 	CreatedAt          time.Time  `json:"created_at"`
 	UpdatedAt          time.Time  `json:"updated_at"`
-	ServiceName        string     `json:"service_name"`
-	ServicePointName   string     `json:"service_point_name"`
-	TimeZone           string     `json:"time_zone"`
+	servicePoint
 }
 
 type BookingRequest struct {
@@ -69,7 +78,9 @@ type BookingRequest struct {
 	ClientID           string     `json:"client_id"`
 	CustomerName       string     `json:"customer_name"`
 	CustomerPhone      string     `json:"customer_phone"`
+	GarageVehicleID    *string    `json:"garage_vehicle_id"`
 	VehicleDescription string     `json:"vehicle_description"`
+	VehiclePlate       string     `json:"vehicle_plate"`
 	Comment            string     `json:"comment"`
 	DesiredStartsAt    time.Time  `json:"desired_starts_at"`
 	DesiredEndsAt      time.Time  `json:"desired_ends_at"`
@@ -82,21 +93,25 @@ type BookingRequest struct {
 	Version            int        `json:"version"`
 	CreatedAt          time.Time  `json:"created_at"`
 	UpdatedAt          time.Time  `json:"updated_at"`
-	ServiceName        string     `json:"service_name"`
-	ServicePointName   string     `json:"service_point_name"`
-	TimeZone           string     `json:"time_zone"`
+	servicePoint
 }
 
 type createCustomerInput struct {
-	CustomerName       string `json:"customer_name"`
-	CustomerPhone      string `json:"customer_phone"`
-	VehicleDescription string `json:"vehicle_description"`
-	Comment            string `json:"comment"`
+	CustomerName  string `json:"customer_name"`
+	CustomerPhone string `json:"customer_phone"`
+	// GarageVehicleID links the visit to the garage. The description and the
+	// plate are a copy that the client may edit for this booking only.
+	GarageVehicleID    *string `json:"garage_vehicle_id"`
+	VehicleDescription string  `json:"vehicle_description"`
+	VehiclePlate       string  `json:"vehicle_plate"`
+	Comment            string  `json:"comment"`
 }
 
+// ServiceID is empty when the client describes another work in the comment.
 type createBookingInput struct {
-	SlotID    string `json:"slot_id"`
-	ServiceID string `json:"service_id"`
+	AutoServicePointID string    `json:"auto_service_point_id"`
+	ServiceID          string    `json:"service_id"`
+	StartsAt           time.Time `json:"starts_at"`
 	createCustomerInput
 }
 
@@ -108,16 +123,40 @@ type createRequestInput struct {
 	createCustomerInput
 }
 
+// Every change names the version it was decided on.
+type cancelBookingInput struct {
+	Version int    `json:"version"`
+	Reason  string `json:"reason"`
+}
+
+type moveBookingInput struct {
+	Version  int       `json:"version"`
+	StartsAt time.Time `json:"starts_at"`
+}
+
+type acceptRequestInput struct {
+	Version int `json:"version"`
+}
+
+type moveRequestInput struct {
+	Version         int       `json:"version"`
+	DesiredStartsAt time.Time `json:"desired_starts_at"`
+	DesiredEndsAt   time.Time `json:"desired_ends_at"`
+}
+
 type confirmRequestInput struct {
+	Version  int        `json:"version"`
 	StartsAt *time.Time `json:"starts_at"`
 	EndsAt   *time.Time `json:"ends_at"`
 }
 
 type requestDecisionInput struct {
+	Version         int    `json:"version"`
 	DecisionComment string `json:"decision_comment"`
 }
 
 type proposeRequestTimeInput struct {
+	Version         int       `json:"version"`
 	StartsAt        time.Time `json:"starts_at"`
 	EndsAt          time.Time `json:"ends_at"`
 	DecisionComment string    `json:"decision_comment"`

@@ -1,136 +1,170 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { appConfig } from "../../config/app";
-import { useState } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Field, Input } from "@/components/ui/field";
+import { appConfig } from "@/config/app";
+import { apiRequest, errorText } from "@/lib/api-client";
 
-async function errorMessage(response: Response, fallback: string) {
-  const body = await response.json().catch(() => null) as { error?: { message?: string } } | null;
-  return body?.error?.message || fallback;
+// The API sends at most one code per phone in this interval.
+const RESEND_SECONDS = 30;
+
+type Challenge = { challenge_id: string; test_code?: string };
+
+const PHONE_HELP = `Введите номер в международном формате, например ${appConfig.regional.phoneExample}`;
+const TOO_MANY = "Слишком много запросов кода. Подождите минуту. Если не поможет, попробуйте снова через час";
+
+function requestChallenge(phone: string): Promise<Challenge> {
+  return apiRequest<Challenge>("/api/auth/otp/request", {
+    method: "POST",
+    body: { phone },
+    messages: { 400: PHONE_HELP, 429: TOO_MANY, 503: "Сейчас не получается отправить код. Попробуйте позже" },
+    fallback: "Не удалось запросить код. Попробуйте ещё раз",
+  });
 }
 
-const inputClasses = "min-h-13 w-full rounded-xl border border-line bg-white px-4 py-3 text-base font-normal text-ink outline-none transition placeholder:text-muted/70 hover:border-muted/50 focus:border-brand focus:ring-4 focus:ring-brand/10 disabled:cursor-not-allowed disabled:bg-canvas";
-const otpInputClasses = "min-h-16 w-full rounded-xl border border-line bg-white px-4 py-3 text-center text-2xl font-bold tracking-[0.55em] text-ink outline-none transition placeholder:tracking-[0.35em] placeholder:text-muted/50 hover:border-muted/50 focus:border-brand focus:ring-4 focus:ring-brand/10 disabled:cursor-not-allowed disabled:bg-canvas";
-const primaryButtonClasses = "inline-flex min-h-12 w-full items-center justify-center rounded-xl border border-brand bg-brand px-5 py-3 text-center text-sm font-semibold text-white transition-colors hover:border-brand-dark hover:bg-brand-dark focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand/20 disabled:cursor-not-allowed disabled:border-line disabled:bg-line disabled:text-muted";
+function useCountdown() {
+  const [endsAt, setEndsAt] = useState(0);
+  const [secondsLeft, setSecondsLeft] = useState(0);
 
-export default function LoginForm({ nextPath }: { nextPath: string }) {
+  useEffect(() => {
+    if (!endsAt) return;
+    const timer = setInterval(() => {
+      const left = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
+      setSecondsLeft(left);
+      if (left === 0) clearInterval(timer);
+    }, 500);
+    return () => clearInterval(timer);
+  }, [endsAt]);
+
+  function start(seconds: number) {
+    setEndsAt(Date.now() + seconds * 1000);
+    setSecondsLeft(seconds);
+  }
+  return { secondsLeft, start };
+}
+
+type LoginFormProps = {
+  initialPhone?: string;
+  /** The heading is dropped where the surrounding dialog already has one. */
+  compact?: boolean;
+} & (
+  /** Where to go after sign-in, or what to do instead of leaving the page. */
+  | { nextPath: string; onSuccess?: never }
+  | { nextPath?: never; onSuccess: () => void }
+);
+
+export default function LoginForm({ nextPath, onSuccess, initialPhone, compact = false }: LoginFormProps) {
   const router = useRouter();
-  const [phone, setPhone] = useState<string>(appConfig.regional.phonePrefix);
-  const [challengeId, setChallengeId] = useState("");
-  const [testCode, setTestCode] = useState("");
+  const queryClient = useQueryClient();
+  const codeInput = useRef<HTMLInputElement>(null);
+  const [phone, setPhone] = useState<string>(initialPhone || appConfig.regional.phonePrefix);
+  const [challenge, setChallenge] = useState<Challenge | null>(null);
   const [code, setCode] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [pending, setPending] = useState<"request" | "verify" | null>(null);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const { secondsLeft, start } = useCountdown();
 
-  async function requestCode(event: React.FormEvent) {
-    event.preventDefault();
-    setLoading(true);
+  async function requestCode(event?: FormEvent) {
+    event?.preventDefault();
+    if (pending) return;
+    setPending("request");
     setError("");
+    setNotice("");
     try {
-      const response = await fetch("/api/auth/otp/request", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ phone }),
-      });
-      if (!response.ok) throw new Error(await errorMessage(response, "Не удалось запросить код"));
-      const body = await response.json() as { challenge_id: string; test_code?: string };
-      setChallengeId(body.challenge_id);
-      setTestCode(body.test_code ?? "");
+      const next = await requestChallenge(phone.replace(/[\s()-]/g, ""));
+      if (challenge?.challenge_id === next.challenge_id) {
+        setNotice("Код уже отправлен. Введите последний полученный.");
+      } else if (challenge) {
+        setCode("");
+        setNotice("Запросили новый код. Прежний больше не нужен.");
+      }
+      setChallenge(next);
+      start(RESEND_SECONDS);
+      codeInput.current?.focus();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Не удалось запросить код");
+      setError(errorText(reason, "Не удалось запросить код. Попробуйте ещё раз"));
     } finally {
-      setLoading(false);
+      setPending(null);
     }
   }
 
-  async function verifyCode(event: React.FormEvent) {
+  async function verifyCode(event: FormEvent) {
     event.preventDefault();
-    setLoading(true);
+    if (!challenge || pending) return;
+    setPending("verify");
     setError("");
+    setNotice("");
     try {
-      const response = await fetch("/api/auth/otp/verify", {
+      await apiRequest("/api/auth/otp/verify", {
         method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ challenge_id: challengeId, code }),
+        body: { challenge_id: challenge.challenge_id, code },
+        messages: { 400: "Код не подошёл или истёк. Проверьте цифры или запросите новый", 403: "Этот аккаунт заблокирован" },
+        fallback: "Не удалось войти. Попробуйте ещё раз",
       });
-      if (!response.ok) throw new Error(await errorMessage(response, "Код не подошёл или истёк"));
+      // Nothing cached for a previous account may be shown to this one.
+      queryClient.clear();
+      if (onSuccess) {
+        onSuccess();
+        return;
+      }
       router.replace(nextPath);
       router.refresh();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Не удалось войти");
-      setLoading(false);
+      setError(errorText(reason, "Не удалось войти. Попробуйте ещё раз"));
+      setPending(null);
     }
   }
 
-  if (challengeId) {
+  if (!challenge) {
     return (
-      <form className="grid gap-6" onSubmit={verifyCode}>
+      <form className="grid gap-6" onSubmit={requestCode}>
         <div>
-          <p className="text-xs font-bold uppercase tracking-[0.12em] text-brand">Подтверждение номера</p>
-          <h2 className="mt-3 text-2xl font-bold tracking-[-0.025em] sm:text-3xl">Введите код</h2>
-          <p className="mt-3 break-words text-sm leading-6 text-muted">Запрос для номера <span className="font-medium text-ink">{phone}</span> принят. Код действует 10 минут.</p>
+          {!compact && <h1 className="mb-3 text-2xl font-bold tracking-[-0.025em] sm:text-3xl">Вход по номеру телефона</h1>}
+          <p className="text-sm leading-6 text-muted">Пароль не нужен: пришлём код на этот номер. Если аккаунта ещё нет, он появится после подтверждения.</p>
         </div>
-        {testCode && (
-          <p className="rounded-xl border border-brand/10 bg-brand-soft px-4 py-3 text-center text-sm text-brand-dark">
-            Код для локальной разработки: <strong className="font-bold tracking-[0.12em]">{testCode}</strong>
-          </p>
-        )}
-        <label className="grid gap-2 text-sm font-semibold text-ink">
-          <span>Шесть цифр</span>
-          <input
-            className={otpInputClasses}
-            value={code}
-            onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            placeholder="••••••"
-            maxLength={6}
-            required
-            autoFocus
-            disabled={loading}
-          />
-        </label>
-        {error && <p className="rounded-xl border border-brand/10 bg-brand-soft px-4 py-3 text-sm leading-6 text-brand-dark" role="alert">{error}</p>}
-        <button className={primaryButtonClasses} type="submit" disabled={loading || code.length !== 6}>
-          {loading ? "Проверяем…" : "Войти"}
-        </button>
-        <button
-          className="inline-flex min-h-11 items-center justify-center justify-self-center rounded-lg px-3 text-sm font-semibold text-brand underline decoration-brand/30 underline-offset-4 transition-colors hover:text-brand-dark focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand/15 disabled:cursor-not-allowed disabled:text-muted"
-          type="button"
-          onClick={() => { setChallengeId(""); setCode(""); setError(""); }}
-          disabled={loading}
-        >
-          Изменить номер
-        </button>
+        <Field label="Номер телефона" hint={`С кодом страны, например ${appConfig.regional.phoneExample}`}>
+          <Input type="tel" value={phone} onChange={(event) => setPhone(event.target.value)} autoComplete="tel" required readOnly={pending !== null} />
+        </Field>
+        {error && <Alert>{error}</Alert>}
+        <Button type="submit" block loading={pending !== null}>{pending ? "Запрашиваем…" : "Получить код"}</Button>
       </form>
     );
   }
 
   return (
-    <form className="grid gap-6" onSubmit={requestCode}>
+    <form className="grid gap-6" onSubmit={verifyCode}>
       <div>
-        <p className="text-xs font-bold uppercase tracking-[0.12em] text-brand">Вход в аккаунт</p>
-        <h2 className="mt-3 text-2xl font-bold tracking-[-0.025em] sm:text-3xl">Вход по номеру телефона</h2>
-        <p className="mt-3 text-sm leading-6 text-muted">Аккаунт создаётся после первого подтверждения. Пароль не нужен.</p>
+        {!compact && <h1 className="mb-3 text-2xl font-bold tracking-[-0.025em] sm:text-3xl">Введите код</h1>}
+        <p className="break-words text-sm leading-6 text-muted">Код для номера <span className="font-semibold text-ink">{phone}</span> действует 10 минут.</p>
       </div>
-      <label className="grid gap-2 text-sm font-semibold text-ink">
-        <span>Номер в международном формате</span>
-        <input
-          className={inputClasses}
-          type="tel"
-          value={phone}
-          onChange={(event) => setPhone(event.target.value)}
-          autoComplete="tel"
-          placeholder={appConfig.regional.phoneExample}
+      {challenge.test_code && <Alert tone="info">Код для локальной разработки: <strong className="tracking-[0.12em]">{challenge.test_code}</strong></Alert>}
+      <Field label="Шесть цифр из сообщения">
+        <Input
+          ref={codeInput}
+          className="min-h-16 text-center text-2xl font-bold tracking-[0.4em] sm:text-2xl"
+          value={code}
+          onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
+          inputMode="numeric"
+          autoComplete="one-time-code"
           required
-          disabled={loading}
+          autoFocus
+          readOnly={pending !== null}
         />
-      </label>
-      {error && <p className="rounded-xl border border-brand/10 bg-brand-soft px-4 py-3 text-sm leading-6 text-brand-dark" role="alert">{error}</p>}
-      <button className={primaryButtonClasses} type="submit" disabled={loading}>
-        {loading ? "Запрашиваем…" : "Получить код"}
-      </button>
-      <p className="text-center text-xs leading-5 text-muted">Код будет отправлен на указанный номер.</p>
+      </Field>
+      {error && <Alert>{error}</Alert>}
+      {notice && <Alert tone="success">{notice}</Alert>}
+      <Button type="submit" block loading={pending === "verify"} disabled={pending !== null || code.length !== 6}>{pending === "verify" ? "Проверяем…" : "Войти"}</Button>
+      <div className="flex flex-col gap-2 sm:flex-row sm:justify-between">
+        <Button className="min-h-11" size="sm" variant="ghost" disabled={pending !== null} onClick={() => { setChallenge(null); setCode(""); setError(""); setNotice(""); }}>Изменить номер</Button>
+        <Button className="min-h-11 tabular-nums" size="sm" variant="ghost" loading={pending === "request"} disabled={pending !== null || secondsLeft > 0} onClick={() => void requestCode()}>
+          {secondsLeft > 0 ? `Новый код через ${secondsLeft} с` : "Отправить код ещё раз"}
+        </Button>
+      </div>
     </form>
   );
 }

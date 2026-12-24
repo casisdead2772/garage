@@ -4,23 +4,24 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"pasat/apps/api/internal/onlinebooking"
 	"pasat/apps/api/internal/openinghours"
 	"pasat/apps/api/internal/search"
 )
 
 // TODO: Restore moderation filtering after the skeleton stage; all tag links are currently treated as verified.
-const resultSelection = `
-	SELECT
+const resultColumns = `
 		s.id::text, s.name, COALESCE(s.name_ru, ''), s.category,
 		COALESCE(s.phone_normalized, s.phone, ''), COALESCE(s.address, ''), s.city,
 		ST_Y(s.location::geometry), ST_X(s.location::geometry),
 		COALESCE(s.website, ''), COALESCE(s.opening_hours, ''),
 		COALESCE(s.description, ''), COALESCE(s.brand, ''), COALESCE(s.image_url, ''),
-		s.time_zone, COALESCE(s.price_category, ''), s.booking_mode,
+		s.time_zone, COALESCE(s.price_category, ''), s.booking_mode, ` + onlinebooking.Column + `,
 		s.claim_status, s.verification_status, s.quality_flags,
 		COALESCE((
 			SELECT jsonb_agg(jsonb_build_object('kind', t.kind, 'slug', t.slug, 'name_ru', t.name_ru, 'level', t.work_level) ORDER BY t.name_ru)
@@ -28,8 +29,9 @@ const resultSelection = `
 			JOIN tags t ON t.id = pt.tag_id AND t.is_active
 			WHERE pt.auto_service_point_id = s.id
 		), '[]'::jsonb),
-		COALESCE(src.source_url, ''), COALESCE(src.source_attribution, ''), s.updated_at, opening_hours.rules
-	FROM auto_service_points s
+		COALESCE(src.source_url, ''), COALESCE(src.source_attribution, ''), s.updated_at, opening_hours.rules`
+
+const resultJoins = `
 	LEFT JOIN LATERAL (
 		SELECT source_url, source_attribution
 		FROM auto_service_point_sources
@@ -44,112 +46,138 @@ type rowScanner interface {
 }
 
 type Store struct {
-	pool     *pgxpool.Pool
-	language string
+	pool *pgxpool.Pool
 }
 
-func NewStore(pool *pgxpool.Pool, configuredLanguage ...string) *Store {
-	language := "polish"
-	if len(configuredLanguage) > 0 && configuredLanguage[0] != "" {
-		language = configuredLanguage[0]
+func NewStore(pool *pgxpool.Pool) *Store {
+	return &Store{pool: pool}
+}
+
+// scoring runs a query over all matching points. The planner cannot estimate the matched sets
+// and would pick nested loops over thousands of rows, seconds instead of milliseconds.
+func scoring(ctx context.Context, tx pgx.Tx) error {
+	_, err := tx.Exec(ctx, `SELECT set_config('enable_nestloop', 'off', true), set_config('jit', 'off', true)`)
+	if err != nil {
+		return fmt.Errorf("prepare search scoring: %w", err)
 	}
-	return &Store{pool: pool, language: language}
+	return nil
 }
 
-func (s *Store) Search(ctx context.Context, query search.Query) (search.Page, error) {
+func (s *Store) begin(ctx context.Context) (pgx.Tx, error) {
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
-		return search.Page{}, fmt.Errorf("begin auto service point list: %w", err)
+		return nil, fmt.Errorf("begin auto service point search: %w", err)
+	}
+	return tx, nil
+}
+
+func (s *Store) Count(ctx context.Context, query search.Query, plan search.Plan, at time.Time) (int, error) {
+	tx, err := s.begin(ctx)
+	if err != nil {
+		return 0, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-
-	scoredQuery, args := scoredPointsQueryWithLanguage(query, s.language)
+	if err := scoring(ctx, tx); err != nil {
+		return 0, err
+	}
+	sql, args := scoredPoints(query, plan, at)
 	var total int
-	countQuery := scoredQuery + " SELECT count(*) FROM scored_points"
-	if err := tx.QueryRow(ctx, countQuery, args...).Scan(&total); err != nil {
-		return search.Page{}, fmt.Errorf("count auto service points: %w", err)
+	if err := tx.QueryRow(ctx, sql+" SELECT count(*) FROM scored", args.values...).Scan(&total); err != nil {
+		return 0, fmt.Errorf("count auto service points: %w", err)
 	}
+	return total, nil
+}
 
-	listArgs := append([]any(nil), args...)
-	cursorCondition := ""
-	if query.Cursor != nil {
-		listArgs = append(listArgs,
-			query.Cursor.Rank, query.Cursor.DistanceMeters, query.Cursor.VerificationRank, query.Cursor.CompletenessRank, query.Cursor.ID,
-		)
-		position := len(listArgs) - 4
-		cursorCondition = fmt.Sprintf(`
-			WHERE (-search_rank, distance_meters, -verification_rank, -completeness_rank, id) > (
-				-$%[1]d::double precision, $%[2]d::double precision,
-				-$%[3]d::integer, -$%[4]d::integer, $%[5]d::uuid
-			)
-		`, position, position+1, position+2, position+3, position+4)
+// pagePositions selects one point more than the limit, to know whether there is a next page.
+func pagePositions(ctx context.Context, tx pgx.Tx, query search.Query, plan search.Plan, at time.Time) ([]search.Position, int, error) {
+	if err := scoring(ctx, tx); err != nil {
+		return nil, 0, err
 	}
-	listArgs = append(listArgs, query.Limit+1)
-	limitPosition := len(listArgs)
-	listQuery := scoredQuery + fmt.Sprintf(`
-		, ranked_points AS (
-			SELECT * FROM scored_points
-			%s
-			ORDER BY search_rank DESC, distance_meters, verification_rank DESC, completeness_rank DESC, id
-			LIMIT $%d
-		), selected_points AS (
-	`, cursorCondition, limitPosition) + resultSelection + `
-			JOIN ranked_points ranked ON ranked.id = s.id
-		)
-		SELECT
-			selected_points.*, ranked.search_rank, ranked.distance_meters,
-			ranked.verification_rank, ranked.completeness_rank
-		FROM selected_points
-		JOIN ranked_points ranked ON ranked.id = selected_points.id::uuid
-		ORDER BY ranked.search_rank DESC, ranked.distance_meters,
-			ranked.verification_rank DESC, ranked.completeness_rank DESC, ranked.id
-	`
-
-	rows, err := tx.Query(ctx, listQuery, listArgs...)
+	sql, args := scoredPoints(query, plan, at)
+	after := ""
+	if cursor := query.Cursor; cursor != nil {
+		after = fmt.Sprintf("WHERE (-score, distance_meters, id) > (-(%s::float8), %s::float8, %s::uuid)",
+			args.add(cursor.Score), args.add(cursor.DistanceMeters), args.add(cursor.ID))
+	}
+	rows, err := tx.Query(ctx, sql+fmt.Sprintf(`
+		SELECT score, distance_meters, id::text, (SELECT count(*) FROM scored)
+		FROM scored
+		%s
+		ORDER BY score DESC, distance_meters, id
+		LIMIT %s
+	`, after, args.add(query.Limit+1)), args.values...)
 	if err != nil {
-		return search.Page{}, fmt.Errorf("list auto service points: %w", err)
+		return nil, 0, fmt.Errorf("rank auto service points: %w", err)
+	}
+	total := 0
+	positions, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (search.Position, error) {
+		var position search.Position
+		return position, row.Scan(&position.Score, &position.DistanceMeters, &position.ID, &total)
+	})
+	if err != nil {
+		return nil, 0, fmt.Errorf("scan ranked auto service points: %w", err)
+	}
+	return positions, total, nil
+}
+
+func (s *Store) Search(ctx context.Context, query search.Query, plan search.Plan, at time.Time) (search.Page, *search.Position, error) {
+	// Both statements read one snapshot, so the total and the items agree.
+	tx, err := s.begin(ctx)
+	if err != nil {
+		return search.Page{}, nil, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	positions, total, err := pagePositions(ctx, tx, query, plan, at)
+	if err != nil {
+		return search.Page{}, nil, err
+	}
+	page := search.Page{Items: make([]search.Result, 0, len(positions)), Total: total}
+	if len(positions) == 0 {
+		return page, nil, nil
+	}
+	hasMore := len(positions) > query.Limit
+	positions = positions[:min(len(positions), query.Limit)]
+	last := &positions[len(positions)-1]
+	if !hasMore {
+		last = nil
+	}
+
+	if _, err := tx.Exec(ctx, `SELECT set_config('enable_nestloop', 'on', true)`); err != nil {
+		return search.Page{}, nil, fmt.Errorf("prepare search details: %w", err)
+	}
+	args := &arguments{}
+	ids := make([]string, len(positions))
+	for index, position := range positions {
+		ids[index] = position.ID
+	}
+	idList := args.add(ids)
+	rows, err := tx.Query(ctx, fmt.Sprintf(`
+		SELECT %s, %s
+		FROM unnest(%s::uuid[]) WITH ORDINALITY AS selected(id, position)
+		JOIN auto_service_points s ON s.id = selected.id
+		%s
+		ORDER BY selected.position
+	`, resultColumns, matchedOffers(plan, args), idList, resultJoins), args.values...)
+	if err != nil {
+		return search.Page{}, nil, fmt.Errorf("list auto service points: %w", err)
 	}
 	defer rows.Close()
-
-	items := make([]search.Result, 0, query.Limit)
-	lastCursor := search.Cursor{}
-	hasMore := false
-	for rows.Next() {
-		position := search.Cursor{}
-		point, err := scanResult(
-			rows, &position.Rank, &position.DistanceMeters, &position.VerificationRank, &position.CompletenessRank,
-		)
+	for index := 0; rows.Next(); index++ {
+		var offers []byte
+		point, err := scanResult(rows, &offers)
 		if err != nil {
-			return search.Page{}, fmt.Errorf("scan auto service point: %w", err)
+			return search.Page{}, nil, fmt.Errorf("scan auto service point: %w", err)
 		}
-		point.DistanceMeters = resultDistance(position.DistanceMeters, query.Radius != nil)
-		if len(items) == query.Limit {
-			hasMore = true
-			continue
+		if err := json.Unmarshal(offers, &point.MatchedOffers); err != nil {
+			return search.Page{}, nil, fmt.Errorf("decode matched offers: %w", err)
 		}
-		items = append(items, point)
-		position.ID = point.ID
-		lastCursor = position
+		point.DistanceMeters = resultDistance(positions[index].DistanceMeters, query.Radius != nil)
+		page.Items = append(page.Items, point)
 	}
 	if err := rows.Err(); err != nil {
-		return search.Page{}, fmt.Errorf("iterate auto service points: %w", err)
+		return search.Page{}, nil, fmt.Errorf("iterate auto service points: %w", err)
 	}
-	rows.Close()
-	if err := tx.Commit(ctx); err != nil {
-		return search.Page{}, fmt.Errorf("commit auto service point list: %w", err)
-	}
-
-	var nextCursor *string
-	if hasMore {
-		lastCursor.Version = search.CursorVersion
-		lastCursor.FilterHash = query.FilterHash
-		encoded, err := search.EncodeCursor(lastCursor)
-		if err != nil {
-			return search.Page{}, err
-		}
-		nextCursor = &encoded
-	}
-	return search.Page{Items: items, Total: total, NextCursor: nextCursor}, nil
+	return page, last, nil
 }
 
 func resultDistance(distance float64, hasGeoposition bool) *float64 {
@@ -168,7 +196,7 @@ func scanResult(row rowScanner, extraDest ...any) (search.Result, error) {
 		&result.Phone, &result.Address, &result.City,
 		&result.Latitude, &result.Longitude, &result.Website, &result.OpeningHours,
 		&result.Description, &result.Brand, &result.ImageURL,
-		&result.TimeZone, &result.PriceCategory, &result.BookingMode,
+		&result.TimeZone, &result.PriceCategory, &result.BookingMode, &result.OnlineBooking,
 		&result.ClaimStatus, &result.VerificationStatus, &result.QualityFlags, &tagsJSON,
 		&result.SourceURL, &result.SourceAttribution, &result.UpdatedAt, &openingHoursRulesJSON,
 	}

@@ -11,14 +11,19 @@ import (
 	"github.com/labstack/echo/v4"
 	"github.com/labstack/echo/v4/middleware"
 
+	"pasat/apps/api/internal/appeals"
 	"pasat/apps/api/internal/auth"
 	"pasat/apps/api/internal/bookings"
 	"pasat/apps/api/internal/catalog"
 	"pasat/apps/api/internal/claims"
 	"pasat/apps/api/internal/config"
+	"pasat/apps/api/internal/dictionary"
 	"pasat/apps/api/internal/favorites"
 	"pasat/apps/api/internal/garage"
 	"pasat/apps/api/internal/health"
+	"pasat/apps/api/internal/members"
+	"pasat/apps/api/internal/messaging"
+	"pasat/apps/api/internal/notifications"
 	"pasat/apps/api/internal/search"
 	searchpostgres "pasat/apps/api/internal/search/postgres"
 	"pasat/apps/api/internal/serviceoffers"
@@ -35,10 +40,6 @@ func New(cfg *config.Config, logger *slog.Logger, pool *pgxpool.Pool) *echo.Echo
 	if location == nil {
 		location, _ = time.LoadLocation(config.DefaultTimeZone)
 	}
-	searchLanguage := cfg.SearchLanguage
-	if searchLanguage == "" {
-		searchLanguage = config.DefaultSearchLanguage
-	}
 
 	e := echo.New()
 	e.HideBanner = true
@@ -46,6 +47,7 @@ func New(cfg *config.Config, logger *slog.Logger, pool *pgxpool.Pool) *echo.Echo
 	e.Logger.SetOutput(&slogWriter{logger: logger}) // route Echo internals into slog
 
 	e.HTTPErrorHandler = ErrorHandler(logger)
+	e.IPExtractor = auth.IPExtractor(cfg.ProxySharedSecret)
 
 	e.Use(middleware.RequestID())
 	e.Use(RequestLogger(logger))
@@ -67,24 +69,46 @@ func New(cfg *config.Config, logger *slog.Logger, pool *pgxpool.Pool) *echo.Echo
 
 	tokenManager := auth.NewTokenManager(cfg.AuthTokenSecret)
 	requireAuth := auth.RequireAuth(tokenManager, pool)
+	smsSender := messaging.NewSMS(cfg.Environment, SMSConfig(cfg), logger)
 	var otpSender auth.OTPSender
-	if cfg.OTPTestCode != "" {
-		otpSender = auth.TestOTPSender{Code: cfg.OTPTestCode}
+	otpTestCode := cfg.OTPTestCode
+	if cfg.Environment == "production" {
+		otpTestCode = "" // config.Load refuses it too; this covers any other way to build the config.
+	}
+	switch {
+	case cfg.SMSGatewayURL != "":
+		otpSender = auth.MessageOTPSender{Sender: smsSender}
+	case otpTestCode != "":
+		otpSender = auth.TestOTPSender{Code: otpTestCode}
 	}
 
 	health.NewHandler(pool).Register(e)
 	catalog.NewHandler(pool).Register(e)
-	search.NewHandler(search.NewService(searchpostgres.NewStore(pool, searchLanguage)), search.Weights{
+	tagDictionary := dictionary.New(pool)
+	tagDictionary.Register(e, requireAuth)
+	search.NewHandler(search.NewService(searchpostgres.NewStore(pool), tagDictionary), search.Weights{
 		Name:        cfg.SearchWeights.Name,
 		VehicleMake: cfg.SearchWeights.VehicleMake,
 		Work:        cfg.SearchWeights.Work,
 		Text:        cfg.SearchWeights.Text,
 	}).Register(e)
-	bookings.NewHandler(pool, currency).Register(e, requireAuth)
-	auth.NewHandler(pool, tokenManager, otpSender, cfg.OTPTestCode).Register(e, requireAuth)
-	claims.NewHandler(pool).Register(e, requireAuth)
+	bookings.NewHandler(pool).Register(e, requireAuth)
+	auth.NewHandler(pool, tokenManager, otpSender, otpTestCode, cfg.Environment == "development").Register(e, requireAuth)
+	claims.NewHandler(pool, claims.Options{
+		Environment: cfg.Environment,
+		Secret:      cfg.AuthTokenSecret,
+		TestCode:    otpTestCode,
+		Sender:      smsSender,
+	}).Register(e, requireAuth)
+	members.NewHandler(pool).Register(e, requireAuth)
+	notifications.NewHandler(pool, messaging.NewTelegram(cfg.TelegramURL, cfg.TelegramBotToken), smsSender != nil).Register(e, requireAuth)
+	privateDir := cfg.PrivateDir
+	if privateDir == "" {
+		privateDir = config.DefaultPrivateDir
+	}
+	appeals.NewHandler(pool, privateDir).Register(e, requireAuth)
 	favorites.NewHandler(pool).Register(e, requireAuth)
-	garage.NewHandler(pool, currency, location).Register(e, requireAuth)
+	garage.NewHandler(pool, currency, location, privateDir).Register(e, requireAuth)
 	uploadDir := cfg.UploadDir
 	if uploadDir == "" {
 		uploadDir = config.DefaultUploadDir
@@ -93,6 +117,11 @@ func New(cfg *config.Config, logger *slog.Logger, pool *pgxpool.Pool) *echo.Echo
 	serviceoffers.NewHandler(pool, currency).Register(e, requireAuth)
 
 	return e
+}
+
+// SMSConfig is shared by the request handlers and the notification worker.
+func SMSConfig(cfg *config.Config) messaging.SMSConfig {
+	return messaging.SMSConfig{URL: cfg.SMSGatewayURL, Token: cfg.SMSGatewayToken, From: cfg.SMSFrom}
 }
 
 // Address returns the listen address derived from the configuration.

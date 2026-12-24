@@ -1,8 +1,10 @@
 package serviceoffers
 
 import (
+	"context"
 	"net/http"
 	"regexp"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v4"
@@ -30,6 +32,7 @@ func (h *Handler) Register(e *echo.Echo, requireAuth echo.MiddlewareFunc) {
 	e.GET("/api/v1/service/points/:id/services", h.ListOffers, requireAuth)
 	e.POST("/api/v1/service/points/:id/services", h.CreateOffer, requireAuth)
 	e.PUT("/api/v1/service/points/:id/services/:service_id", h.ReplaceOffer, requireAuth)
+	h.registerAdmin(e, requireAuth)
 }
 
 func (h *Handler) ListOffers(c echo.Context) error {
@@ -45,6 +48,10 @@ func (h *Handler) ListOffers(c echo.Context) error {
 }
 
 func (h *Handler) CreateOffer(c echo.Context) error {
+	return h.create(c, h.service().CreateOffer)
+}
+
+func (h *Handler) create(c echo.Context, save func(context.Context, string, string, OfferInput) (Offer, error)) error {
 	if !validPointID(c.Param("id")) {
 		return badRequest("Invalid auto service point id")
 	}
@@ -56,7 +63,7 @@ func (h *Handler) CreateOffer(c echo.Context) error {
 		return err
 	}
 	principal := auth.PrincipalFromContext(c)
-	offer, err := h.service().CreateOffer(c.Request().Context(), principal.UserID, c.Param("id"), input)
+	offer, err := save(c.Request().Context(), principal.UserID, c.Param("id"), input)
 	if err != nil {
 		return err
 	}
@@ -64,6 +71,13 @@ func (h *Handler) CreateOffer(c echo.Context) error {
 }
 
 func (h *Handler) ReplaceOffer(c echo.Context) error {
+	return h.replace(c, h.service().ReplaceOffer)
+}
+
+func (h *Handler) replace(
+	c echo.Context,
+	save func(context.Context, string, string, string, OfferInput, time.Time) (Offer, error),
+) error {
 	if !validPointID(c.Param("id")) || !uuidPattern.MatchString(c.Param("service_id")) {
 		return badRequest("Invalid auto service point or service id")
 	}
@@ -78,7 +92,7 @@ func (h *Handler) ReplaceOffer(c echo.Context) error {
 		return badRequest("updated_at is required")
 	}
 	principal := auth.PrincipalFromContext(c)
-	offer, err := h.service().ReplaceOffer(
+	offer, err := save(
 		c.Request().Context(), principal.UserID, c.Param("id"), c.Param("service_id"),
 		input.OfferInput, input.UpdatedAt,
 	)

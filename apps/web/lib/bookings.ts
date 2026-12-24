@@ -1,5 +1,6 @@
-import { appConfig } from "../config/app";
-import { formatOfferPrice, type ServicePrice, type Work } from "./service-offers";
+import type { BadgeTone } from "@/components/ui/badge";
+import type { AutoServicePoint, OpeningHoursRule } from "./auto-service-points";
+import type { ServicePrice, Work } from "./service-offers";
 
 export type BookingService = ServicePrice & {
   id: string;
@@ -9,10 +10,8 @@ export type BookingService = ServicePrice & {
   duration_minutes: number;
 };
 
+/** A free start time. It has no ID: the API works out free time on every read. */
 export type BookingSlot = {
-  id: string;
-  booking_resource_id: string;
-  resource_name: string;
   starts_at: string;
   ends_at: string;
 };
@@ -21,36 +20,49 @@ export type BookingSlotsResponse = {
   items: BookingSlot[];
   services: BookingService[];
   time_zone: string;
+  /** The usual length of a visit without an offer. */
+  slot_duration_minutes: number;
 };
 
-export type BookingScheduleRule = {
-  weekday: number;
-  is_closed: boolean;
-  opens_at: string | null;
-  closes_at: string | null;
-};
+/** Shown where a visit has no offer from the price list; its comment describes the work. */
+export const OTHER_WORK_LABEL = "Другая работа";
 
 export type BookingSchedule = {
   booking_resource_id: string;
   resource_name: string;
   time_zone: string;
   slot_duration_minutes: number;
-  rules: BookingScheduleRule[];
+  /** False until the service saves its booking hours: clients see no free time. */
+  is_enabled: boolean;
+  /** What clients can do now, as on the public card. */
+  online_booking: AutoServicePoint["online_booking"];
+  /** Same convention as the opening hours of the card. */
+  rules: OpeningHoursRule[];
 };
 
-export type Booking = {
+/** What a visit card needs about the service, joined by the API. */
+export type BookingServicePoint = {
+  service_name: string;
+  service_point_name: string;
+  time_zone: string;
+  service_point_phone: string;
+  service_point_address: string;
+  service_point_latitude: number;
+  service_point_longitude: number;
+};
+
+export type Booking = BookingServicePoint & {
   id: string;
   auto_service_point_id: string;
   booking_resource_id: string;
-  slot_id: string;
   service_id: string;
-  service_name?: string;
-  service_point_name?: string;
-  time_zone?: string;
   client_id: string;
   customer_name: string;
   customer_phone: string;
+  /** Null when no garage car was chosen or it was deleted later. */
+  garage_vehicle_id: string | null;
   vehicle_description: string;
+  vehicle_plate: string;
   comment: string;
   starts_at: string;
   ends_at: string;
@@ -62,18 +74,18 @@ export type Booking = {
   updated_at: string;
 };
 
-export type BookingRequest = {
+export type BookingRequest = BookingServicePoint & {
   id: string;
   auto_service_point_id: string;
   booking_resource_id: string;
   service_id: string;
-  service_name?: string;
-  service_point_name?: string;
-  time_zone?: string;
   client_id: string;
   customer_name: string;
   customer_phone: string;
+  /** Null when no garage car was chosen or it was deleted later. */
+  garage_vehicle_id: string | null;
   vehicle_description: string;
+  vehicle_plate: string;
   comment: string;
   desired_starts_at: string;
   desired_ends_at: string;
@@ -88,6 +100,21 @@ export type BookingRequest = {
   updated_at: string;
 };
 
+/** One change of the status or the time of a visit, oldest first. */
+export type VisitChange = {
+  side: "client" | "service" | "administrator" | "system";
+  /** Sent only to the service. */
+  actor_name?: string;
+  from_status: string;
+  to_status: string;
+  from_starts_at: string | null;
+  from_ends_at: string | null;
+  starts_at: string;
+  ends_at: string;
+  reason: string;
+  created_at: string;
+};
+
 export type BookingListResponse = {
   items: Booking[];
 };
@@ -99,137 +126,28 @@ export type BookingRequestListResponse = {
 export type CustomerFields = {
   customer_name: string;
   customer_phone: string;
+  /** Null when no garage car was chosen or it was deleted later. */
+  garage_vehicle_id: string | null;
   vehicle_description: string;
+  vehicle_plate: string;
   comment: string;
 };
 
-export function formatBookingDateTime(value: string, timeZone = "UTC"): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat(appConfig.regional.locale, {
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    timeZone,
-  }).format(date);
+const STATUSES: Record<string, { label: string; tone: BadgeTone }> = {
+  pending: { label: "Ожидает решения", tone: "neutral" },
+  proposed: { label: "Предложено другое время", tone: "warning" },
+  confirmed: { label: "Подтверждено", tone: "success" },
+  rejected: { label: "Отклонено", tone: "danger" },
+  cancelled: { label: "Отменено", tone: "danger" },
+  completed: { label: "Завершено", tone: "success" },
+  no_show: { label: "Неявка", tone: "danger" },
+};
+
+export function bookingStatus(status: string): { label: string; tone: BadgeTone } {
+  return STATUSES[status] ?? { label: status, tone: "neutral" };
 }
 
-export function bookingDateKey(value: string, timeZone: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
-  try {
-    const parts = new Intl.DateTimeFormat("en-US", {
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      timeZone,
-    }).formatToParts(date);
-    const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
-    return `${values.year}-${values.month}-${values.day}`;
-  } catch {
-    return "";
-  }
-}
-
-export function formatBookingDate(value: string, timeZone = "UTC"): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat(appConfig.regional.locale, {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-    timeZone,
-  }).format(date);
-}
-
-export function formatBookingDay(value: string, timeZone: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat(appConfig.regional.locale, {
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-    timeZone,
-  }).format(date);
-}
-
-export function formatBookingTime(value: string, timeZone: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat(appConfig.regional.locale, {
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-    timeZone,
-  }).format(date);
-}
-
-export type BookingTimePeriod = "morning" | "day" | "evening";
-
-export function bookingTimePeriod(value: string, timeZone: string): BookingTimePeriod {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "day";
-  try {
-    const hour = Number(new Intl.DateTimeFormat("en-US", {
-      hour: "2-digit",
-      hourCycle: "h23",
-      timeZone,
-    }).format(date));
-    if (hour < 12) return "morning";
-    if (hour < 18) return "day";
-    return "evening";
-  } catch {
-    return "day";
-  }
-}
-
-export function formatBookingSlot(slot: BookingSlot, timeZone: string): string {
-  const startsAt = new Date(slot.starts_at);
-  const endsAt = new Date(slot.ends_at);
-  if (Number.isNaN(startsAt.getTime()) || Number.isNaN(endsAt.getTime())) {
-    return `${slot.starts_at} — ${slot.ends_at}`;
-  }
-  const day = new Intl.DateTimeFormat(appConfig.regional.locale, {
-    weekday: "short",
-    day: "numeric",
-    month: "long",
-    timeZone,
-  }).format(startsAt);
-  const time = new Intl.DateTimeFormat(appConfig.regional.locale, {
-    hour: "2-digit",
-    minute: "2-digit",
-    timeZone,
-  }).format(startsAt);
-  const end = new Intl.DateTimeFormat(appConfig.regional.locale, {
-    hour: "2-digit",
-    minute: "2-digit",
-    timeZone,
-  }).format(endsAt);
-  return `${day}, ${time}–${end}`;
-}
-
-export function formatServicePrice(service: BookingService): string {
-  return formatOfferPrice(service);
-}
-
-export function localDateTimeToRfc3339(value: string): string | null {
-  if (!value) return null;
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? null : date.toISOString();
-}
-
-export function bookingStatusLabel(status: string): string {
-  const labels: Record<string, string> = {
-    pending: "Ожидает решения",
-    proposed: "Предложено другое время",
-    confirmed: "Подтверждено",
-    rejected: "Отклонено",
-    cancelled: "Отменено",
-    completed: "Завершено",
-    no_show: "Клиент не пришёл",
-  };
-  return labels[status] ?? status;
+/** An undecided request: the service can still confirm, reject or propose a time. */
+export function isOpenRequest(request: BookingRequest): boolean {
+  return request.status === "pending" || request.status === "proposed";
 }

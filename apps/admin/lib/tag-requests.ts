@@ -21,9 +21,10 @@ export interface TagRequestTag {
   is_active: boolean;
 }
 
+/** Records curated by migrations have no url or comment. */
 export interface TagRequestEvidence {
-  url: string;
-  comment: string;
+  url?: string;
+  comment?: string;
 }
 
 export interface TagRequest {
@@ -36,11 +37,6 @@ export interface TagRequest {
   verified_at: string | null;
   rejection_reason: string;
   created_at: string;
-}
-
-export interface TagRequestList {
-  items: TagRequest[];
-  total: number;
 }
 
 export const TAG_REQUEST_STATUS_LABELS: Record<TagRequestStatus, string> = {

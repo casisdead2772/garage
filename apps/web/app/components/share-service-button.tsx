@@ -1,5 +1,6 @@
 "use client";
 
+import { Share2 } from "lucide-react";
 import { useState } from "react";
 
 type ShareStatus = "idle" | "sharing" | "shared" | "copied" | "error";
@@ -67,19 +68,14 @@ export default function ShareServiceButton({ serviceName }: { serviceName: strin
     <div className="flex min-w-0 max-w-64 flex-col items-start gap-2">
       <button
         type="button"
-        className="inline-flex h-11 min-h-11 w-11 min-w-11 items-center justify-center rounded-full border border-line bg-white text-muted shadow-sm transition hover:border-brand/30 hover:bg-brand-soft hover:text-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-70"
+        className="inline-flex h-11 min-h-11 w-11 min-w-11 items-center justify-center rounded-full border border-line bg-white text-muted transition hover:border-brand/30 hover:bg-brand-soft hover:text-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-70"
         aria-label={status === "sharing" ? `Открываем меню отправки ссылки на «${serviceName}»` : `Поделиться сервисом «${serviceName}»`}
         aria-busy={status === "sharing"}
         title="Поделиться"
         disabled={status === "sharing"}
         onClick={share}
       >
-        <svg className="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <circle cx="18" cy="5" r="3" />
-          <circle cx="6" cy="12" r="3" />
-          <circle cx="18" cy="19" r="3" />
-          <path d="m8.6 10.5 6.8-4M8.6 13.5l6.8 4" />
-        </svg>
+        <Share2 className="size-5" aria-hidden="true" />
       </button>
       {message && (
         <p className="text-xs leading-5 text-muted" role={status === "error" ? "alert" : "status"}>

@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"pasat/apps/api/internal/onlinebooking"
 	"pasat/apps/api/internal/openinghours"
 	"pasat/apps/api/internal/serviceoffers"
 )
@@ -21,7 +22,7 @@ const autoServicePointSelection = `
 		ST_Y(s.location::geometry), ST_X(s.location::geometry),
 		COALESCE(s.website, ''), COALESCE(s.opening_hours, ''),
 		COALESCE(s.description, ''), COALESCE(s.brand, ''), COALESCE(s.image_url, ''),
-		s.time_zone, COALESCE(s.price_category, ''), s.booking_mode,
+		s.time_zone, COALESCE(s.price_category, ''), s.booking_mode, ` + onlinebooking.Column + `,
 		s.claim_status, s.verification_status, s.quality_flags,
 		COALESCE((
 			SELECT jsonb_agg(jsonb_build_object('kind', t.kind, 'slug', t.slug, 'name_ru', t.name_ru, 'level', t.work_level) ORDER BY t.name_ru)
@@ -125,7 +126,7 @@ func scanAutoServicePoint(row rowScanner) (AutoServicePoint, error) {
 		&point.Phone, &point.Address, &point.City,
 		&point.Latitude, &point.Longitude, &point.Website, &point.OpeningHours,
 		&point.Description, &point.Brand, &point.ImageURL,
-		&point.TimeZone, &point.PriceCategory, &point.BookingMode,
+		&point.TimeZone, &point.PriceCategory, &point.BookingMode, &point.OnlineBooking,
 		&point.ClaimStatus, &point.VerificationStatus, &point.QualityFlags, &tagsJSON, &servicesJSON,
 		&point.SourceURL, &point.SourceAttribution, &point.UpdatedAt, &openingHoursRulesJSON,
 	)

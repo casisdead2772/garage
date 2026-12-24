@@ -11,6 +11,7 @@ import (
 )
 
 var uuidPattern = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+var vinPattern = regexp.MustCompile(`^[A-Z0-9]{5,17}$`)
 
 type Vehicle struct {
 	ID                string    `json:"id"`
@@ -25,14 +26,21 @@ type Vehicle struct {
 	Currency          string    `json:"currency"`
 	CreatedAt         time.Time `json:"created_at"`
 	UpdatedAt         time.Time `json:"updated_at"`
+	MakeTagID         *string   `json:"make_tag_id"`
+	VIN               string    `json:"vin"`
 }
 
 type VehicleDetail struct {
 	Vehicle
-	Entries     []MaintenanceEntry    `json:"entries"`
-	Reminders   []MaintenanceReminder `json:"reminders"`
-	FuelEntries []FuelEntry           `json:"fuel_entries"`
-	FuelStats   FuelStats             `json:"fuel_stats"`
+	// OdometerUpdatedOn is the day of the last known reading, if any.
+	OdometerUpdatedOn *string               `json:"odometer_updated_on"`
+	OdometerEstimate  *OdometerEstimate     `json:"odometer_estimate"`
+	Costs             CostSummary           `json:"costs"`
+	Documents         []Document            `json:"documents"`
+	Entries           []MaintenanceEntry    `json:"entries"`
+	Reminders         []MaintenanceReminder `json:"reminders"`
+	FuelEntries       []FuelEntry           `json:"fuel_entries"`
+	FuelStats         FuelStats             `json:"fuel_stats"`
 }
 
 type FuelEntry struct {
@@ -50,6 +58,11 @@ type FuelEntry struct {
 	ConsumptionL100km          *float64  `json:"consumption_l_100km"`
 	CreatedAt                  time.Time `json:"created_at"`
 	UpdatedAt                  time.Time `json:"updated_at"`
+	// MissedPrevious: a refuelling before this one was not recorded.
+	MissedPrevious bool `json:"missed_previous"`
+	// PossibleMissedRefuel: the consumption is far below the usual one.
+	PossibleMissedRefuel bool         `json:"possible_missed_refuel"`
+	Files                []StoredFile `json:"files"`
 }
 
 type FuelStats struct {
@@ -67,12 +80,17 @@ type MaintenanceEntry struct {
 	ReminderID  *string   `json:"reminder_id"`
 	Title       string    `json:"title"`
 	PerformedOn string    `json:"performed_on"`
-	OdometerKm  int       `json:"odometer_km"`
+	OdometerKm  *int      `json:"odometer_km"`
 	CostMinor   *int64    `json:"cost_minor"`
 	Currency    string    `json:"currency"`
 	Notes       string    `json:"notes"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
+	WorkTagID   *string   `json:"work_tag_id"`
+	// ReminderIDs lists every reminder this work moved; ReminderID is the first of them.
+	ReminderIDs []string     `json:"reminder_ids"`
+	Files       []StoredFile `json:"files"`
+	workGroup   string
 }
 
 type MaintenanceReminder struct {
@@ -90,6 +108,10 @@ type MaintenanceReminder struct {
 	IsOverdue         bool      `json:"is_overdue"`
 	CreatedAt         time.Time `json:"created_at"`
 	UpdatedAt         time.Time `json:"updated_at"`
+	WorkTagID         *string   `json:"work_tag_id"`
+	LastEntryID       *string   `json:"last_entry_id"`
+	// NeedsOdometer: the last work has no mileage, so the due mileage did not move.
+	NeedsOdometer bool `json:"needs_odometer"`
 }
 
 type vehicleInput struct {
@@ -99,26 +121,32 @@ type vehicleInput struct {
 	LicensePlate      string `json:"license_plate"`
 	CurrentOdometerKm *int   `json:"current_odometer_km"`
 	Notes             string `json:"notes"`
+	// The fields below are optional; without them the stored values stay.
+	VIN       *string    `json:"vin"`
+	MakeTagID optionalID `json:"make_tag_id"`
 }
 
 type maintenanceEntryInput struct {
-	Title             string  `json:"title"`
-	PerformedOn       string  `json:"performed_on"`
-	OdometerKm        int     `json:"odometer_km"`
-	CostMinor         *int64  `json:"cost_minor"`
-	Notes             string  `json:"notes"`
-	ReminderID        *string `json:"reminder_id"`
-	RepeatEveryKm     *int    `json:"repeat_every_km"`
-	RepeatEveryMonths *int    `json:"repeat_every_months"`
+	Title       string `json:"title"`
+	PerformedOn string `json:"performed_on"`
+	OdometerKm  *int   `json:"odometer_km"`
+	CostMinor   *int64 `json:"cost_minor"`
+	Notes       string `json:"notes"`
+	// ReminderID: null means no reminder; when absent, the work tag finds it.
+	ReminderID        optionalID `json:"reminder_id"`
+	RepeatEveryKm     *int       `json:"repeat_every_km"`
+	RepeatEveryMonths *int       `json:"repeat_every_months"`
+	WorkTagID         optionalID `json:"work_tag_id"`
 }
 
 type maintenanceReminderInput struct {
-	Title             string  `json:"title"`
-	RepeatEveryKm     *int    `json:"repeat_every_km"`
-	RepeatEveryMonths *int    `json:"repeat_every_months"`
-	NextDueDate       *string `json:"next_due_date"`
-	NextDueOdometerKm *int    `json:"next_due_odometer_km"`
-	IsActive          bool    `json:"is_active"`
+	Title             string     `json:"title"`
+	RepeatEveryKm     *int       `json:"repeat_every_km"`
+	RepeatEveryMonths *int       `json:"repeat_every_months"`
+	NextDueDate       *string    `json:"next_due_date"`
+	NextDueOdometerKm *int       `json:"next_due_odometer_km"`
+	IsActive          bool       `json:"is_active"`
+	WorkTagID         optionalID `json:"work_tag_id"`
 }
 
 type fuelEntryInput struct {
@@ -129,6 +157,8 @@ type fuelEntryInput struct {
 	FullTank   bool    `json:"full_tank"`
 	Station    string  `json:"station"`
 	Notes      string  `json:"notes"`
+	// MissedPrevious is optional; without it the stored value stays.
+	MissedPrevious *bool `json:"missed_previous"`
 }
 
 func (input *vehicleInput) validate() error {
@@ -138,6 +168,16 @@ func (input *vehicleInput) validate() error {
 	input.Notes = strings.TrimSpace(input.Notes)
 	if input.Make == "" || runeLen(input.Make) > 80 || input.Model == "" || runeLen(input.Model) > 120 {
 		return echo.NewHTTPError(http.StatusBadRequest, "Make and model are required and must be at most 80 and 120 characters")
+	}
+	if input.VIN != nil {
+		vin := strings.ToUpper(strings.Join(strings.Fields(*input.VIN), ""))
+		if vin != "" && !vinPattern.MatchString(vin) {
+			return echo.NewHTTPError(http.StatusBadRequest, "VIN must contain 5 to 17 Latin letters and digits")
+		}
+		input.VIN = &vin
+	}
+	if err := input.MakeTagID.validate("make tag id"); err != nil {
+		return err
 	}
 	if input.ModelYear != nil && (*input.ModelYear < 1900 || *input.ModelYear > 2200) {
 		return echo.NewHTTPError(http.StatusBadRequest, "Model year must be between 1900 and 2200")
@@ -165,14 +205,17 @@ func (input *maintenanceEntryInput) validate(location *time.Location) error {
 	if performedOn.After(today) {
 		return echo.NewHTTPError(http.StatusBadRequest, "Performed on cannot be in the future")
 	}
-	if input.OdometerKm < 0 || input.OdometerKm > 2000000 || input.CostMinor != nil && *input.CostMinor < 0 {
+	if input.OdometerKm != nil && !validOdometer(*input.OdometerKm) || input.CostMinor != nil && *input.CostMinor < 0 {
 		return echo.NewHTTPError(http.StatusBadRequest, "Invalid odometer or cost")
 	}
 	if runeLen(input.Notes) > 10000 {
 		return echo.NewHTTPError(http.StatusBadRequest, "Notes must contain at most 10000 characters")
 	}
-	if input.ReminderID != nil && !uuidPattern.MatchString(*input.ReminderID) {
-		return echo.NewHTTPError(http.StatusBadRequest, "Invalid reminder id")
+	if err := input.ReminderID.validate("reminder id"); err != nil {
+		return err
+	}
+	if err := input.WorkTagID.validate("work tag id"); err != nil {
+		return err
 	}
 	return validateIntervals(input.RepeatEveryKm, input.RepeatEveryMonths, false)
 }
@@ -211,6 +254,9 @@ func (input *maintenanceReminderInput) validate() error {
 	if err := validateIntervals(input.RepeatEveryKm, input.RepeatEveryMonths, false); err != nil {
 		return err
 	}
+	if err := input.WorkTagID.validate("work tag id"); err != nil {
+		return err
+	}
 	if input.NextDueDate == nil && input.NextDueOdometerKm == nil && input.RepeatEveryKm == nil && input.RepeatEveryMonths == nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "At least one due date, odometer or repeat interval is required")
 	}
@@ -225,6 +271,13 @@ func (input *maintenanceReminderInput) validate() error {
 	return nil
 }
 
+func (input *maintenanceReminderInput) requireDue() error {
+	if input.NextDueDate == nil && input.NextDueOdometerKm == nil {
+		return echo.NewHTTPError(http.StatusBadRequest, "At least one due date or odometer is required")
+	}
+	return nil
+}
+
 func validateIntervals(km, months *int, required bool) error {
 	if required && km == nil && months == nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "At least one repeat interval is required")
@@ -233,6 +286,10 @@ func validateIntervals(km, months *int, required bool) error {
 		return echo.NewHTTPError(http.StatusBadRequest, "Invalid repeat interval")
 	}
 	return nil
+}
+
+func validOdometer(value int) bool {
+	return value >= 0 && value <= 2000000
 }
 
 func runeLen(value string) int {

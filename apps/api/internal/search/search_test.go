@@ -5,14 +5,6 @@ import (
 	"testing"
 )
 
-func TestNormalizeSearchQuery(t *testing.T) {
-	query := normalizeSearchQuery("  BMW, ремонт РУЛЕВОЙ рейки; БМВ Mercedes ")
-	expected := "bmw ремонт рулевой реек bmw mercedes"
-	if query != expected {
-		t.Fatalf("normalizeSearchQuery() = %q, want %q", query, expected)
-	}
-}
-
 func TestListCursorRoundTrip(t *testing.T) {
 	query := Query{Text: "BMW", Categories: []string{"car_repair"}}
 	filterHash, err := query.filterHash()
@@ -20,8 +12,7 @@ func TestListCursorRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	original := Cursor{
-		Version: CursorVersion, FilterHash: filterHash, Rank: 125.5, DistanceMeters: 42,
-		VerificationRank: 1, CompletenessRank: 4, ID: "7ab32609-0ddf-45cb-b502-6f701058451b",
+		Version: CursorVersion, FilterHash: filterHash, At: 1798023600, Dropped: -1, Score: 125.5, DistanceMeters: 42, ID: "7ab32609-0ddf-45cb-b502-6f701058451b",
 	}
 	encoded, err := EncodeCursor(original)
 	if err != nil {
@@ -52,13 +43,13 @@ func TestListCursorRoundTrip(t *testing.T) {
 		t.Fatal("cursor must be rejected for different filters")
 	}
 	legacy := original
-	legacy.Version = 1
+	legacy.Version = CursorVersion - 1
 	legacyEncoded, err := EncodeCursor(legacy)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := decodeCursor(legacyEncoded, filterHash); err == nil {
-		t.Fatal("version 1 cursor must be rejected")
+		t.Fatal("a cursor of an older version must be rejected")
 	}
 }
 
@@ -69,8 +60,7 @@ func TestListCursorBindsGeoFilters(t *testing.T) {
 		t.Fatal(err)
 	}
 	encoded, err := EncodeCursor(Cursor{
-		Version: CursorVersion, FilterHash: filterHash, Rank: 1, DistanceMeters: 42,
-		VerificationRank: 1, CompletenessRank: 4, ID: "7ab32609-0ddf-45cb-b502-6f701058451b",
+		Version: CursorVersion, FilterHash: filterHash, At: 1798023600, Dropped: -1, Score: 1, DistanceMeters: 42, ID: "7ab32609-0ddf-45cb-b502-6f701058451b",
 	})
 	if err != nil {
 		t.Fatal(err)

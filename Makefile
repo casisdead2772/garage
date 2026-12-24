@@ -1,4 +1,4 @@
-.PHONY: setup up down logs ps import-catalog check check-importer check-android
+.PHONY: setup up down logs ps import-catalog seed check check-importer check-android
 
 setup:
 	@test -f .env || cp .env.example .env
@@ -20,6 +20,16 @@ import-catalog: setup
 	python3 tools/importer/import_osm.py
 	python3 tools/importer/import_curated.py
 	python3 tools/importer/import_diagnostic_card.py
+
+# The environment of the API goes to the guard in seeds/00_guard.sql.
+SEED_PSQL = docker compose exec -T postgres sh -c 'PGOPTIONS="-c garage.environment=$(shell sed -n 's/^environment: *//p' apps/api/config.yaml)" \
+	psql -X -q -1 -v ON_ERROR_STOP=1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"'
+
+# Safe to run again: existing rows are not changed.
+seed:
+	cat apps/api/seeds/*.sql | $(SEED_PSQL)
+	docker compose exec -T api rebuild-search -config /etc/garage/config.yaml
+	$(SEED_PSQL) < apps/api/seeds/finish/report.sql
 
 check-importer:
 	python3 -m unittest discover -s tools/importer/tests -v

@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"net/netip"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -31,33 +32,35 @@ func newPostgresStore(pool *pgxpool.Pool) *postgresStore {
 	return &postgresStore{pool: pool}
 }
 
-func (s *postgresStore) latestOTPChallenge(ctx context.Context, phone string) (string, time.Time, error) {
+// latestUsableOTPChallenge finds a code sent within the interval that can still be entered.
+func (s *postgresStore) latestUsableOTPChallenge(ctx context.Context, tx pgx.Tx, phone string, interval time.Duration) (string, error) {
 	var challengeID string
-	var createdAt time.Time
-	err := s.pool.QueryRow(ctx, `
-		SELECT id::text, created_at FROM auth_otp_challenges
-		WHERE phone = $1 AND consumed_at IS NULL AND expires_at > now()
+	err := tx.QueryRow(ctx, `
+		SELECT id::text FROM auth_otp_challenges
+		WHERE phone = $1 AND consumed_at IS NULL AND expires_at > now() AND attempts < max_attempts
+			AND created_at > clock_timestamp() - $2::interval
 		ORDER BY created_at DESC LIMIT 1
-	`, phone).Scan(&challengeID, &createdAt)
-	return challengeID, createdAt, err
-}
-
-func (s *postgresStore) countRecentOTPChallenges(ctx context.Context, phone string) (int, error) {
-	var recentRequests int
-	err := s.pool.QueryRow(ctx, `
-		SELECT count(*) FROM auth_otp_challenges
-		WHERE phone = $1 AND created_at > now() - interval '1 hour'
-	`, phone).Scan(&recentRequests)
-	return recentRequests, err
-}
-
-func (s *postgresStore) createOTPChallenge(ctx context.Context, phone string, codeHash []byte, ttl time.Duration) (string, error) {
-	var challengeID string
-	err := s.pool.QueryRow(ctx, `
-		INSERT INTO auth_otp_challenges (phone, code_hash, expires_at)
-		VALUES ($1, $2, now() + $3::interval) RETURNING id::text
-	`, phone, codeHash, ttl).Scan(&challengeID)
+	`, phone, interval).Scan(&challengeID)
 	return challengeID, err
+}
+
+// createOTPChallenge uses the clock, not the start of the transaction: the
+// transaction may have waited for the lock.
+func (s *postgresStore) createOTPChallenge(ctx context.Context, tx pgx.Tx, phone string, codeHash []byte, network netip.Addr, ttl time.Duration) (string, error) {
+	var challengeID string
+	err := tx.QueryRow(ctx, `
+		INSERT INTO auth_otp_challenges (phone, code_hash, request_ip, created_at, expires_at)
+		SELECT $1, $2, $3, moment, moment + $4::interval FROM clock_timestamp() AS moment
+		RETURNING id::text
+	`, phone, codeHash, network, ttl).Scan(&challengeID)
+	return challengeID, err
+}
+
+func (s *postgresStore) discardOTPChallenge(ctx context.Context, challengeID string) error {
+	_, err := s.pool.Exec(ctx, `
+		UPDATE auth_otp_challenges SET consumed_at = now() WHERE id = $1::uuid
+	`, challengeID)
+	return err
 }
 
 func (s *postgresStore) loadOTPChallenge(ctx context.Context, tx pgx.Tx, challengeID string) (otpChallenge, error) {

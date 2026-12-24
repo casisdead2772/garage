@@ -1,5 +1,5 @@
-import { appConfig } from "../config/app";
-import type { ServiceOffer, WorkLevel } from "./service-offers";
+import { appConfig } from "@/config/app";
+import type { ServiceOffer, WorkLevel } from "@/lib/service-offers";
 
 export const CATEGORY_LABELS = {
   car_repair: "СТО",
@@ -58,7 +58,10 @@ export type AutoServicePoint = {
   image_url: string;
   time_zone: string;
   price_category: "" | keyof typeof PRICE_CATEGORY_LABELS;
+  /** The setting of the service. Buttons follow online_booking. */
   booking_mode: "none" | "slots" | "request" | "both";
+  /** What the API accepts now: free times, requests, both or only a call. */
+  online_booking: "none" | "slots" | "request" | "both";
   claim_status: "unclaimed" | "pending" | "claimed";
   verification_status: "unverified" | "verified" | "rejected";
   quality_flags: string[];
@@ -100,10 +103,19 @@ export function formatDistance(distanceMeters: number | null | undefined): strin
   }).format(distanceMeters / 1000)} км`;
 }
 
-export function bookingModeLabel(mode: AutoServicePoint["booking_mode"]): string {
+export function onlineBookingLabel(mode: AutoServicePoint["online_booking"]): string {
   if (mode === "slots" || mode === "both") return "Можно выбрать время";
   if (mode === "request") return "Нужно согласовать время";
   return "Онлайн-запись недоступна";
+}
+
+/** A service that only takes requests confirms the time itself, so the button does not promise a visit. */
+export function bookingActionLabel(mode: AutoServicePoint["online_booking"]): string {
+  return mode === "request" ? "Оставить заявку" : "Записаться";
+}
+
+export function phoneHref(phone: string): string {
+  return `tel:${phone.replace(/[^+\d]/g, "")}`;
 }
 
 export function displayName(point: AutoServicePoint): string {

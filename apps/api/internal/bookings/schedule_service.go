@@ -4,80 +4,91 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-func (s *service) GetBookingSchedule(ctx context.Context, pointID string) (LocalBookingSchedule, error) {
-	if _, err := s.initializeLocalPoint(ctx, pointID); err != nil {
+func (s *service) GetBookingSchedule(ctx context.Context, userID, pointID string) (LocalBookingSchedule, error) {
+	if err := requirePointRole(ctx, s.pool, pointID, userID, bookingRoles); err != nil {
 		return LocalBookingSchedule{}, err
 	}
-	response, err := loadLocalBookingSchedule(ctx, s.pool, pointID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return LocalBookingSchedule{}, notFound("Main booking resource not found")
-	}
+	point, err := loadPointAvailability(ctx, s.pool, pointID)
 	if err != nil {
-		return LocalBookingSchedule{}, fmt.Errorf("load local booking schedule: %w", err)
+		return LocalBookingSchedule{}, err
 	}
-	return response, nil
+	return point.schedule()
 }
 
-func (s *service) PutBookingSchedule(ctx context.Context, pointID string, input localBookingScheduleInput) (LocalBookingSchedule, error) {
+// PutBookingSchedule saves the hours in which clients can book and so opens
+// online booking. Nothing else opens it.
+func (s *service) PutBookingSchedule(ctx context.Context, userID, pointID string, input localBookingScheduleInput) (LocalBookingSchedule, error) {
+	return s.changeSchedule(ctx, userID, pointID, func(tx pgx.Tx) error {
+		if err := enableOnlineBooking(ctx, tx, pointID); err != nil {
+			return err
+		}
+		resourceID, err := ensureMainResource(ctx, tx, pointID)
+		if err != nil {
+			return err
+		}
+		if input.BookingResourceID != "" && !strings.EqualFold(input.BookingResourceID, resourceID) {
+			return notFound("Main booking resource not found")
+		}
+		if err := deleteBookingHours(ctx, tx, pointID, resourceID); err != nil {
+			return err
+		}
+		for _, rule := range input.Rules {
+			if rule.IsClosed {
+				continue
+			}
+			if err := insertLocalBookingWeeklySchedule(ctx, tx, resourceID, rule, input.TimeZone, input.SlotDurationMinutes); err != nil {
+				return mapLocalScheduleWriteError("insert local booking weekly schedule", err)
+			}
+		}
+		if err := saveLocalBookingScheduleSettings(ctx, tx, resourceID, input.TimeZone, input.SlotDurationMinutes); err != nil {
+			return mapLocalScheduleWriteError("save local booking schedule settings", err)
+		}
+		return touchLocalBookingScheduleResource(ctx, tx, resourceID)
+	})
+}
+
+// DeleteBookingSchedule closes the time of every resource. Existing bookings
+// keep their time, and the slot length is remembered for the next schedule.
+func (s *service) DeleteBookingSchedule(ctx context.Context, userID, pointID string) (LocalBookingSchedule, error) {
+	return s.changeSchedule(ctx, userID, pointID, func(tx pgx.Tx) error {
+		return deleteBookingHours(ctx, tx, pointID, "")
+	})
+}
+
+// changeSchedule is for owners and managers. It returns the saved state.
+func (s *service) changeSchedule(ctx context.Context, userID, pointID string, change func(pgx.Tx) error) (LocalBookingSchedule, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return LocalBookingSchedule{}, fmt.Errorf("begin local booking schedule replacement: %w", err)
+		return LocalBookingSchedule{}, fmt.Errorf("begin booking schedule change: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if _, err := ensureLocalBookingPoint(ctx, tx, pointID, s.currency); err != nil {
+	if err := requirePointRole(ctx, tx, pointID, userID, scheduleRoles); err != nil {
 		return LocalBookingSchedule{}, err
 	}
-
-	resourceID, err := loadLocalBookingScheduleResource(ctx, tx, pointID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return LocalBookingSchedule{}, notFound("Main booking resource not found")
+	if err := lockBookingPoint(ctx, tx, pointID); err != nil {
+		return LocalBookingSchedule{}, err
 	}
+	if err := change(tx); err != nil {
+		return LocalBookingSchedule{}, err
+	}
+	point, err := loadPointAvailability(ctx, tx, pointID)
 	if err != nil {
-		return LocalBookingSchedule{}, fmt.Errorf("load local booking schedule resource: %w", err)
-	}
-	if input.BookingResourceID != resourceID {
-		return LocalBookingSchedule{}, notFound("Main booking resource not found")
-	}
-
-	if err := deleteReplacedFreeLocalBookingSlots(ctx, tx, resourceID); err != nil {
 		return LocalBookingSchedule{}, err
 	}
-	if err := deleteLocalBookingWeeklySchedules(ctx, tx, resourceID); err != nil {
-		return LocalBookingSchedule{}, err
-	}
-	for _, rule := range input.Rules {
-		if rule.IsClosed {
-			continue
-		}
-		if err := insertLocalBookingWeeklySchedule(ctx, tx, resourceID, rule, input.TimeZone, input.SlotDurationMinutes); err != nil {
-			return LocalBookingSchedule{}, mapLocalScheduleWriteError("insert local booking weekly schedule", err)
-		}
-	}
-	if err := saveLocalBookingScheduleSettings(ctx, tx, resourceID, input.TimeZone, input.SlotDurationMinutes); err != nil {
-		return LocalBookingSchedule{}, mapLocalScheduleWriteError("save local booking schedule settings", err)
-	}
-	if err := touchLocalBookingScheduleResource(ctx, tx, resourceID); err != nil {
-		return LocalBookingSchedule{}, err
-	}
-	if err := replenishLocalBookingSlots(ctx, tx, resourceID); err != nil {
+	schedule, err := point.schedule()
+	if err != nil {
 		return LocalBookingSchedule{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return LocalBookingSchedule{}, mapLocalScheduleWriteError("commit local booking schedule replacement", err)
+		return LocalBookingSchedule{}, mapLocalScheduleWriteError("commit booking schedule change", err)
 	}
-
-	return LocalBookingSchedule{
-		BookingResourceID:   resourceID,
-		ResourceName:        mainLocalBookingResourceName,
-		TimeZone:            input.TimeZone,
-		SlotDurationMinutes: input.SlotDurationMinutes,
-		Rules:               input.Rules,
-	}, nil
+	return schedule, nil
 }
 
 func mapLocalScheduleWriteError(operation string, err error) error {

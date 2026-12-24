@@ -1,4 +1,4 @@
-import { appConfig } from "../config/app";
+import { appConfig } from "@/config/app";
 
 export async function proxyPublicApi(request: Request, path: string): Promise<Response> {
   const apiBase = appConfig.api.internalUrl;

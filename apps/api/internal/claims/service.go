@@ -10,15 +10,18 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v4"
+
+	"pasat/apps/api/internal/members"
 )
 
 type service struct {
-	pool  *pgxpool.Pool
-	store *store
+	pool    *pgxpool.Pool
+	store   *store
+	options Options
 }
 
-func newService(pool *pgxpool.Pool) *service {
-	return &service{pool: pool, store: newStore(pool)}
+func newService(pool *pgxpool.Pool, options Options) *service {
+	return &service{pool: pool, store: newStore(pool), options: options}
 }
 
 func (s *service) create(ctx context.Context, pointID, requesterID, verificationMethod, comment string) (Claim, error) {
@@ -116,11 +119,8 @@ func (s *service) decide(ctx context.Context, claimID, reviewerID, decision stri
 	}
 
 	if decision == "approved" {
-		if err := s.store.assignClaimOwner(ctx, tx, locked.pointID, locked.requesterID); err != nil {
-			return Claim{}, fmt.Errorf("assign claim owner: %w", err)
-		}
-		if err := s.store.markPointClaimed(ctx, tx, locked.pointID); err != nil {
-			return Claim{}, fmt.Errorf("mark point claimed: %w", err)
+		if err := members.ClaimPoint(ctx, tx, locked.pointID, locked.requesterID, reviewerID, members.EventClaimApproved); err != nil {
+			return Claim{}, err
 		}
 	} else {
 		if err := s.store.releaseRejectedClaimPoint(ctx, tx, locked.pointID); err != nil {

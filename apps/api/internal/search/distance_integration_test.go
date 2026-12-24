@@ -16,6 +16,7 @@ import (
 	"github.com/labstack/echo/v4"
 
 	"pasat/apps/api/internal/config"
+	"pasat/apps/api/internal/dictionary"
 	"pasat/apps/api/internal/search"
 	searchpostgres "pasat/apps/api/internal/search/postgres"
 )
@@ -77,6 +78,7 @@ func TestCatalogDistanceMeters(t *testing.T) {
 		`, pointID, tagID); err != nil {
 			t.Fatalf("link distance tag: %v", err)
 		}
+		indexPoint(t, pool, pointID)
 		return pointID
 	}
 
@@ -100,7 +102,7 @@ func TestCatalogDistanceMeters(t *testing.T) {
 
 	e := echo.New()
 	weights := config.DefaultSearchWeights()
-	search.NewHandler(search.NewService(searchpostgres.NewStore(pool)), search.Weights{
+	search.NewHandler(search.NewService(searchpostgres.NewStore(pool), dictionary.New(pool)), search.Weights{
 		Name: weights.Name, VehicleMake: weights.VehicleMake, Work: weights.Work, Text: weights.Text,
 	}).Register(e)
 	server := httptest.NewServer(e)

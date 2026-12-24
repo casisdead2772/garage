@@ -1,4 +1,4 @@
-import { fetchWithSession, protectedResponse } from "../../../lib/protected-api";
+import { fetchWithSession, protectedResponse } from "@/lib/protected-api";
 
 export async function GET(request: Request) {
   try {

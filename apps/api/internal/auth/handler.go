@@ -2,8 +2,10 @@ package auth
 
 import (
 	"errors"
+	"math"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -15,12 +17,24 @@ import (
 var phonePattern = regexp.MustCompile(`^\+[1-9][0-9]{7,14}$`)
 var uuidPattern = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
+// polishPhonePattern is the only valid form of a Polish number. Without it
+// +480501002003 and +48501002003 would be two accounts with separate limits.
+var polishPhonePattern = regexp.MustCompile(`^\+48[1-9][0-9]{8}$`)
+
 type Handler struct {
-	service *service
+	service        *service
+	exposeTestCode bool
 }
 
-func NewHandler(pool *pgxpool.Pool, tokens *TokenManager, sender OTPSender, testCode string) *Handler {
-	return &Handler{service: newService(pool, tokens, sender, testCode)}
+// NewHandler takes the shared test code only outside production; exposeTestCode
+// also returns it to the client and is meant for local development alone.
+func NewHandler(pool *pgxpool.Pool, tokens *TokenManager, sender OTPSender, testCode string, exposeTestCode bool) *Handler {
+	return &Handler{service: newService(pool, tokens, sender, testCode), exposeTestCode: exposeTestCode}
+}
+
+func validPhone(phone string) bool {
+	return phonePattern.MatchString(phone) &&
+		(!strings.HasPrefix(phone, "+48") || polishPhonePattern.MatchString(phone))
 }
 
 func (h *Handler) Register(e *echo.Echo, requireAuth echo.MiddlewareFunc) {
@@ -39,11 +53,22 @@ func (h *Handler) RequestOTP(c echo.Context) error {
 		return err
 	}
 	input.Phone = strings.TrimSpace(input.Phone)
-	if !phonePattern.MatchString(input.Phone) {
+	if !validPhone(input.Phone) {
 		return echo.NewHTTPError(http.StatusBadRequest, "Phone must use international E.164 format")
 	}
 
-	challengeID, err := h.service.requestOTP(c.Request().Context(), input.Phone)
+	network, ok := clientNetwork(c.RealIP())
+	if !ok {
+		return errors.New("client address is unknown")
+	}
+
+	challengeID, err := h.service.requestOTP(c.Request().Context(), input.Phone, network)
+	var limitErr *otpLimitError
+	if errors.As(err, &limitErr) {
+		seconds := max(1, int(math.Ceil(limitErr.retryAfter.Seconds())))
+		c.Response().Header().Set(echo.HeaderRetryAfter, strconv.Itoa(seconds))
+		return echo.NewHTTPError(http.StatusTooManyRequests, "Too many verification code requests")
+	}
 	if errors.Is(err, errOTPProviderNotConfigured) {
 		return echo.NewHTTPError(http.StatusServiceUnavailable, "OTP provider is not configured")
 	}
@@ -58,7 +83,7 @@ func (h *Handler) RequestOTP(c echo.Context) error {
 
 func (h *Handler) otpAccepted(challengeID string) map[string]string {
 	response := map[string]string{"status": "accepted", "challenge_id": challengeID}
-	if h.service.testCode != "" {
+	if h.exposeTestCode && h.service.testCode != "" {
 		response["test_code"] = h.service.testCode
 	}
 	return response

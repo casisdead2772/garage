@@ -1,4 +1,4 @@
-import { fetchWithSession, protectedResponse } from "../../../../lib/protected-api";
+import { fetchWithSession, protectedResponse } from "@/lib/protected-api";
 
 async function proxy(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;

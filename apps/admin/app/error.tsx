@@ -1,12 +1,18 @@
 'use client';
 
-export default function ErrorPage({ reset }: { error: Error & { digest?: string }; reset: () => void }) {
+import { ServerOff } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { EmptyState } from '@/components/ui/states';
+
+export default function ErrorPage({ retry }: { error: Error & { digest?: string }; retry: () => void }) {
   return (
-    <section className="error-panel" role="alert">
-      <p className="eyebrow">Ошибка загрузки</p>
-      <h1 className="page-title">Не удалось открыть раздел</h1>
-      <p className="page-lead">API временно недоступен или вернул неожиданный ответ.</p>
-      <button className="button" type="button" onClick={reset}>Повторить запрос</button>
-    </section>
+    <div role="alert">
+      <EmptyState
+        icon={<ServerOff className="size-6" />}
+        title="Не удалось открыть раздел"
+        description="Сервер не ответил или вернул ошибку. Попробуйте ещё раз через минуту."
+        action={<Button onClick={() => retry()}>Повторить</Button>}
+      />
+    </div>
   );
 }

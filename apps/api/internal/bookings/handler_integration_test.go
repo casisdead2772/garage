@@ -28,7 +28,6 @@ type localFixture struct {
 	pointID     string
 	serviceID   string
 	resourceID  string
-	slotIDs     []string
 	slotStarts  []time.Time
 	phoneValues []string
 }
@@ -50,13 +49,15 @@ func TestLocalBookingHTTPScenarios(t *testing.T) {
 	pool := localBookingTestPool(t)
 	fixture := newLocalFixture(t, pool)
 	server := newLocalBookingServer(t, pool)
-	client := server.Client()
+	client := newActor(t, pool, fixture).http
+	service := newMember(t, pool, fixture, "staff", "active").http
+	pointURL := server.URL + "/api/v1/service/points/" + fixture.pointID
 
 	status, body := localAPIRequest(client, http.MethodGet, server.URL+"/api/v1/auto-service-points/"+fixture.pointID+"/slots?limit=1", nil)
 	assertLocalStatus(t, status, body, http.StatusOK)
 	var limitedSlots bookings.SlotsResponse
 	decodeLocalJSON(t, body, &limitedSlots)
-	if len(limitedSlots.Items) != 1 || len(limitedSlots.Services) != 2 || limitedSlots.TimeZone != "UTC" {
+	if len(limitedSlots.Items) != 1 || len(limitedSlots.Services) != 1 || limitedSlots.TimeZone != "UTC" {
 		t.Fatalf("unexpected limited slots response: %s", body)
 	}
 	status, body = localAPIRequest(client, http.MethodGet, localFixtureSlotsURL(server.URL, fixture), nil)
@@ -64,30 +65,25 @@ func TestLocalBookingHTTPScenarios(t *testing.T) {
 	var slots bookings.SlotsResponse
 	decodeLocalJSON(t, body, &slots)
 	if len(slots.Items) != 3 {
-		t.Fatalf("past and blocked slots must be hidden, got %d: %s", len(slots.Items), body)
+		t.Fatalf("only the saved hours must be offered, got %d: %s", len(slots.Items), body)
 	}
 	status, body = localAPIRequest(client, http.MethodGet, server.URL+"/api/v1/auto-service-points/"+fixture.pointID+"/slots?from=bad", nil)
 	assertLocalStatus(t, status, body, http.StatusBadRequest)
 
 	phone := fixture.phone(t)
 	status, body = localAPIRequest(client, http.MethodPost, server.URL+"/api/v1/bookings", map[string]any{
-		"slot_id": fixture.slotIDs[0], "service_id": fixture.serviceID,
+		"auto_service_point_id": fixture.pointID, "starts_at": fixture.slotStarts[0], "service_id": fixture.serviceID,
 		"customer_name": "Иван Иванов", "customer_phone": phone[:4] + " (" + phone[4:6] + ") " + phone[6:9] + "-" + phone[9:11] + "-" + phone[11:],
 		"vehicle_description": "Volkswagen Passat B3", "comment": "Позвонить заранее",
 	})
 	assertLocalStatus(t, status, body, http.StatusCreated)
 	var booking bookings.Booking
 	decodeLocalJSON(t, body, &booking)
-	if booking.Status != "confirmed" || booking.CustomerPhone != phone || booking.SlotID != fixture.slotIDs[0] || booking.ClientID == "" {
+	if booking.Status != "confirmed" || booking.CustomerPhone != phone || !booking.StartsAt.Equal(fixture.slotStarts[0]) || booking.ClientID == "" {
 		t.Fatalf("unexpected created booking: %s", body)
 	}
-	var roleCount int
-	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM user_roles WHERE user_id = $1::uuid AND role = 'client'`, booking.ClientID).Scan(&roleCount); err != nil || roleCount != 1 {
-		t.Fatalf("local client role was not assigned: count=%d err=%v", roleCount, err)
-	}
-
 	status, body = localAPIRequest(client, http.MethodPost, server.URL+"/api/v1/bookings", map[string]any{
-		"slot_id": fixture.slotIDs[0], "service_id": fixture.serviceID,
+		"auto_service_point_id": fixture.pointID, "starts_at": fixture.slotStarts[0], "service_id": fixture.serviceID,
 		"customer_name": "Другой Клиент", "customer_phone": fixture.phone(t),
 	})
 	assertLocalStatus(t, status, body, http.StatusConflict)
@@ -100,9 +96,9 @@ func TestLocalBookingHTTPScenarios(t *testing.T) {
 
 	// A confirmed request occupies the same shared resource intervals as a booking.
 	conflictingRequest := createLocalRequest(t, client, server.URL, fixture, fixture.slotStarts[0], fixture.slotStarts[0].Add(time.Hour))
-	status, body = localAPIRequest(client, http.MethodPost, server.URL+"/api/v1/booking-requests/"+conflictingRequest.ID+"/confirm", map[string]any{})
+	status, body = localAPIRequest(service, http.MethodPost, pointURL+"/booking-requests/"+conflictingRequest.ID+"/confirm", map[string]any{"version": conflictingRequest.Version})
 	assertLocalStatus(t, status, body, http.StatusConflict)
-	status, body = localAPIRequest(client, http.MethodPost, server.URL+"/api/v1/booking-requests/"+conflictingRequest.ID+"/reject", map[string]any{"decision_comment": "Время занято"})
+	status, body = localAPIRequest(service, http.MethodPost, pointURL+"/booking-requests/"+conflictingRequest.ID+"/reject", map[string]any{"version": conflictingRequest.Version, "decision_comment": "Время занято"})
 	assertLocalStatus(t, status, body, http.StatusOK)
 	var decision bookings.BookingRequest
 	decodeLocalJSON(t, body, &decision)
@@ -110,7 +106,7 @@ func TestLocalBookingHTTPScenarios(t *testing.T) {
 		t.Fatalf("unexpected reject decision: %s", body)
 	}
 
-	status, body = localAPIRequest(client, http.MethodPost, server.URL+"/api/v1/bookings/"+booking.ID+"/cancel", map[string]any{"reason": "Планы изменились"})
+	status, body = localAPIRequest(service, http.MethodPost, pointURL+"/bookings/"+booking.ID+"/cancel", map[string]any{"version": booking.Version, "reason": "Планы изменились"})
 	assertLocalStatus(t, status, body, http.StatusOK)
 	decodeLocalJSON(t, body, &booking)
 	if booking.Status != "cancelled" || booking.CancelledAt == nil || booking.CancellationReason != "Планы изменились" {
@@ -124,7 +120,7 @@ func TestLocalBookingHTTPScenarios(t *testing.T) {
 	}
 
 	proposedRequest := createLocalRequest(t, client, server.URL, fixture, fixture.slotStarts[1], fixture.slotStarts[1].Add(time.Hour))
-	status, body = localAPIRequest(client, http.MethodPost, server.URL+"/api/v1/booking-requests/"+proposedRequest.ID+"/propose-time", map[string]any{
+	status, body = localAPIRequest(service, http.MethodPost, pointURL+"/booking-requests/"+proposedRequest.ID+"/propose-time", map[string]any{"version": proposedRequest.Version,
 		"starts_at": fixture.slotStarts[2], "ends_at": fixture.slotStarts[2].Add(time.Hour),
 		"decision_comment": "Предлагаем другое время",
 	})
@@ -133,7 +129,7 @@ func TestLocalBookingHTTPScenarios(t *testing.T) {
 	if proposedRequest.Status != "proposed" || proposedRequest.ProposedStartsAt == nil || !proposedRequest.ProposedStartsAt.Equal(fixture.slotStarts[2]) {
 		t.Fatalf("unexpected proposed request: %s", body)
 	}
-	status, body = localAPIRequest(client, http.MethodPost, server.URL+"/api/v1/booking-requests/"+proposedRequest.ID+"/confirm", map[string]any{})
+	status, body = localAPIRequest(service, http.MethodPost, pointURL+"/booking-requests/"+proposedRequest.ID+"/confirm", map[string]any{"version": proposedRequest.Version})
 	assertLocalStatus(t, status, body, http.StatusOK)
 	decodeLocalJSON(t, body, &proposedRequest)
 	if proposedRequest.Status != "confirmed" || proposedRequest.BookingResourceID != fixture.resourceID ||
@@ -142,13 +138,13 @@ func TestLocalBookingHTTPScenarios(t *testing.T) {
 	}
 
 	overlapRequest := createLocalRequest(t, client, server.URL, fixture, fixture.slotStarts[2], fixture.slotStarts[2].Add(time.Hour))
-	status, body = localAPIRequest(client, http.MethodPost, server.URL+"/api/v1/booking-requests/"+overlapRequest.ID+"/confirm", map[string]any{})
+	status, body = localAPIRequest(service, http.MethodPost, pointURL+"/booking-requests/"+overlapRequest.ID+"/confirm", map[string]any{"version": overlapRequest.Version})
 	assertLocalStatus(t, status, body, http.StatusConflict)
-	status, body = localAPIRequest(client, http.MethodPost, server.URL+"/api/v1/booking-requests/"+overlapRequest.ID+"/cancel", map[string]any{"decision_comment": "Клиент отменил"})
+	status, body = localAPIRequest(service, http.MethodPost, pointURL+"/booking-requests/"+overlapRequest.ID+"/cancel", map[string]any{"version": overlapRequest.Version, "decision_comment": "Клиент отменил"})
 	assertLocalStatus(t, status, body, http.StatusOK)
 
 	explicitRequest := createLocalRequest(t, client, server.URL, fixture, fixture.slotStarts[1], fixture.slotStarts[1].Add(time.Hour))
-	status, body = localAPIRequest(client, http.MethodPost, server.URL+"/api/v1/booking-requests/"+explicitRequest.ID+"/confirm", map[string]any{
+	status, body = localAPIRequest(service, http.MethodPost, pointURL+"/booking-requests/"+explicitRequest.ID+"/confirm", map[string]any{"version": explicitRequest.Version,
 		"starts_at": fixture.slotStarts[0], "ends_at": fixture.slotStarts[0].Add(time.Hour),
 	})
 	assertLocalStatus(t, status, body, http.StatusOK)
@@ -156,14 +152,14 @@ func TestLocalBookingHTTPScenarios(t *testing.T) {
 	if explicitRequest.AgreedStartsAt == nil || !explicitRequest.AgreedStartsAt.Equal(fixture.slotStarts[0]) {
 		t.Fatalf("confirm must prefer explicitly supplied time: %s", body)
 	}
-	status, body = localAPIRequest(client, http.MethodPost, server.URL+"/api/v1/booking-requests/"+explicitRequest.ID+"/cancel", map[string]any{"decision_comment": "Отмена после подтверждения"})
+	status, body = localAPIRequest(service, http.MethodPost, pointURL+"/booking-requests/"+explicitRequest.ID+"/cancel", map[string]any{"version": explicitRequest.Version, "decision_comment": "Отмена после подтверждения"})
 	assertLocalStatus(t, status, body, http.StatusOK)
 	decodeLocalJSON(t, body, &explicitRequest)
 	if explicitRequest.Status != "cancelled" {
 		t.Fatalf("confirmed request was not cancelled: %s", body)
 	}
 
-	status, body = localAPIRequest(client, http.MethodGet, server.URL+"/api/v1/local/bookings?point_id="+fixture.pointID, nil)
+	status, body = localAPIRequest(service, http.MethodGet, pointURL+"/bookings", nil)
 	assertLocalStatus(t, status, body, http.StatusOK)
 	var bookingList struct {
 		Items []bookings.Booking `json:"items"`
@@ -172,7 +168,7 @@ func TestLocalBookingHTTPScenarios(t *testing.T) {
 	if len(bookingList.Items) != 1 || bookingList.Items[0].ID != booking.ID {
 		t.Fatalf("unexpected filtered booking list: %s", body)
 	}
-	status, body = localAPIRequest(client, http.MethodGet, server.URL+"/api/v1/local/booking-requests?point_id="+fixture.pointID, nil)
+	status, body = localAPIRequest(service, http.MethodGet, pointURL+"/booking-requests", nil)
 	assertLocalStatus(t, status, body, http.StatusOK)
 	var requestList struct {
 		Items []bookings.BookingRequest `json:"items"`
@@ -181,201 +177,20 @@ func TestLocalBookingHTTPScenarios(t *testing.T) {
 	if len(requestList.Items) != 4 {
 		t.Fatalf("unexpected filtered request list: %s", body)
 	}
-	status, body = localAPIRequest(client, http.MethodGet, server.URL+"/api/v1/local/bookings?point_id=00000000-0000-0000-0000-000000000001", nil)
-	assertLocalStatus(t, status, body, http.StatusOK)
-	decodeLocalJSON(t, body, &bookingList)
-	if len(bookingList.Items) != 0 {
-		t.Fatalf("point filter returned unrelated bookings: %s", body)
-	}
-
-	status, body = localAPIRequest(client, http.MethodPost, server.URL+"/api/v1/bookings/"+booking.ID+"/cancel", map[string]any{"reason": "Повтор"})
+	status, body = localAPIRequest(service, http.MethodPost, pointURL+"/bookings/"+booking.ID+"/cancel", map[string]any{"version": booking.Version, "reason": "Повтор"})
 	assertLocalStatus(t, status, body, http.StatusConflict)
-	status, body = localAPIRequest(client, http.MethodPost, server.URL+"/api/v1/booking-requests/00000000-0000-0000-0000-000000000001/confirm", map[string]any{})
+	status, body = localAPIRequest(service, http.MethodPost, pointURL+"/booking-requests/00000000-0000-0000-0000-000000000001/confirm", map[string]any{"version": 1})
 	assertLocalStatus(t, status, body, http.StatusNotFound)
-	status, body = localAPIRequest(client, http.MethodPost, server.URL+"/api/v1/bookings/not-a-uuid/cancel", map[string]any{"reason": "Проверка"})
+	status, body = localAPIRequest(service, http.MethodPost, pointURL+"/bookings/not-a-uuid/cancel", map[string]any{"version": 1, "reason": "Проверка"})
 	assertLocalStatus(t, status, body, http.StatusBadRequest)
-}
-
-func TestLocalBookingLazyInitializationAndSlotReplenishment(t *testing.T) {
-	pool := localBookingTestPool(t)
-	server := newLocalBookingServer(t, pool)
-	client := server.Client()
-	ctx := context.Background()
-	fixture := &localFixture{}
-	pointIDs := make([]string, 0, 2)
-
-	newPoint := func() string {
-		t.Helper()
-		var pointID string
-		if err := pool.QueryRow(ctx, `
-			INSERT INTO auto_service_points (name, category, location, booking_mode)
-			VALUES ($1, 'car_repair', ST_SetSRID(ST_MakePoint(27.55, 53.9), 4326)::geography, 'none')
-			RETURNING id::text
-		`, fmt.Sprintf("local-booking-late-point-%d", time.Now().UnixNano())).Scan(&pointID); err != nil {
-			t.Fatal(err)
-		}
-		pointIDs = append(pointIDs, pointID)
-		return pointID
-	}
-	fixture.pointID = newPoint()
-	t.Cleanup(func() {
-		cleanupCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		if _, err := pool.Exec(cleanupCtx, `DELETE FROM booking_requests WHERE auto_service_point_id = ANY($1::uuid[])`, pointIDs); err != nil {
-			t.Errorf("clean up late-point requests: %v", err)
-		}
-		if _, err := pool.Exec(cleanupCtx, `DELETE FROM bookings WHERE auto_service_point_id = ANY($1::uuid[])`, pointIDs); err != nil {
-			t.Errorf("clean up late-point bookings: %v", err)
-		}
-		if _, err := pool.Exec(cleanupCtx, `DELETE FROM auto_service_points WHERE id = ANY($1::uuid[])`, pointIDs); err != nil {
-			t.Errorf("clean up late points: %v", err)
-		}
-		if len(fixture.phoneValues) > 0 {
-			if _, err := pool.Exec(cleanupCtx, `DELETE FROM users WHERE phone = ANY($1::text[])`, fixture.phoneValues); err != nil {
-				t.Errorf("clean up late-point clients: %v", err)
-			}
-		}
-	})
-
-	if err := pool.QueryRow(ctx, `
-		INSERT INTO services (auto_service_point_id, name, description, duration_minutes)
-		VALUES ($1::uuid, 'Пользовательская услуга', 'Не изменять', 75)
-		RETURNING id::text
-	`, fixture.pointID).Scan(&fixture.serviceID); err != nil {
-		t.Fatal(err)
-	}
-	var customResourceID string
-	if err := pool.QueryRow(ctx, `
-		INSERT INTO booking_resources (auto_service_point_id, name, kind)
-		VALUES ($1::uuid, 'Пользовательский пост', 'other') RETURNING id::text
-	`, fixture.pointID).Scan(&customResourceID); err != nil {
-		t.Fatal(err)
-	}
-
-	status, body := localAPIRequest(client, http.MethodGet, server.URL+"/api/v1/auto-service-points/"+fixture.pointID+"/slots?limit=200", nil)
-	assertLocalStatus(t, status, body, http.StatusOK)
-	var slots bookings.SlotsResponse
-	decodeLocalJSON(t, body, &slots)
-	if len(slots.Items) == 0 || len(slots.Services) != 2 {
-		t.Fatalf("late point was not initialized: %s", body)
-	}
-
-	var mode string
-	if err := pool.QueryRow(ctx, `SELECT booking_mode FROM auto_service_points WHERE id = $1::uuid`, fixture.pointID).Scan(&mode); err != nil {
-		t.Fatal(err)
-	}
-	if mode != "both" {
-		t.Fatalf("late point booking_mode = %q, want both", mode)
-	}
-	var baseServices, baseResources, schedules, initialSlotCount int
-	if err := pool.QueryRow(ctx, `
-		SELECT
-			(SELECT count(*) FROM services WHERE auto_service_point_id = $1::uuid AND name = 'Обслуживание автомобиля'),
-			(SELECT count(*) FROM booking_resources WHERE auto_service_point_id = $1::uuid AND name = 'Основной пост'),
-			(SELECT count(*) FROM schedules s JOIN booking_resources r ON r.id = s.booking_resource_id
-				WHERE r.auto_service_point_id = $1::uuid AND r.name = 'Основной пост'),
-			(SELECT count(*) FROM slots s JOIN booking_resources r ON r.id = s.booking_resource_id
-				WHERE r.auto_service_point_id = $1::uuid AND r.name = 'Основной пост')
-	`, fixture.pointID).Scan(&baseServices, &baseResources, &schedules, &initialSlotCount); err != nil {
-		t.Fatal(err)
-	}
-	if baseServices != 1 || baseResources != 1 || schedules != 5 || initialSlotCount == 0 {
-		t.Fatalf("unexpected lazy seed: services=%d resources=%d schedules=%d slots=%d", baseServices, baseResources, schedules, initialSlotCount)
-	}
-	var customDuration int
-	var customDescription, customResourceName string
-	if err := pool.QueryRow(ctx, `SELECT duration_minutes, description FROM services WHERE id = $1::uuid`, fixture.serviceID).Scan(&customDuration, &customDescription); err != nil {
-		t.Fatal(err)
-	}
-	if err := pool.QueryRow(ctx, `SELECT name FROM booking_resources WHERE id = $1::uuid`, customResourceID).Scan(&customResourceName); err != nil {
-		t.Fatal(err)
-	}
-	if customDuration != 75 || customDescription != "Не изменять" || customResourceName != "Пользовательский пост" {
-		t.Fatal("lazy initialization changed user service or resource")
-	}
-
-	// Existing slots are preserved, including their blocked state.
-	blockedSlotID := slots.Items[0].ID
-	if _, err := pool.Exec(ctx, `UPDATE slots SET is_blocked = true WHERE id = $1::uuid`, blockedSlotID); err != nil {
-		t.Fatal(err)
-	}
-	status, body = localAPIRequest(client, http.MethodGet, server.URL+"/api/v1/auto-service-points/"+fixture.pointID+"/slots?limit=200", nil)
-	assertLocalStatus(t, status, body, http.StatusOK)
-	var repeatedSlotCount int
-	var blocked bool
-	if err := pool.QueryRow(ctx, `
-		SELECT
-			(SELECT count(*) FROM slots s JOIN booking_resources r ON r.id = s.booking_resource_id
-				WHERE r.auto_service_point_id = $1::uuid AND r.name = 'Основной пост'),
-			(SELECT is_blocked FROM slots WHERE id = $2::uuid)
-	`, fixture.pointID, blockedSlotID).Scan(&repeatedSlotCount, &blocked); err != nil {
-		t.Fatal(err)
-	}
-	if repeatedSlotCount != initialSlotCount || !blocked {
-		t.Fatalf("repeat initialization duplicated or reset slots: before=%d after=%d blocked=%v", initialSlotCount, repeatedSlotCount, blocked)
-	}
-
-	// Simulate time passing by removing the tail of the rolling window.
-	deleted, err := pool.Exec(ctx, `
-		DELETE FROM slots s USING booking_resources r
-		WHERE r.id = s.booking_resource_id AND r.auto_service_point_id = $1::uuid
-			AND r.name = 'Основной пост'
-			AND s.starts_at >= (current_date + 10)::timestamp AT TIME ZONE 'UTC'
-	`, fixture.pointID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if deleted.RowsAffected() == 0 {
-		t.Fatal("test fixture has no slots at the end of the rolling window")
-	}
-	status, body = localAPIRequest(client, http.MethodGet, server.URL+"/api/v1/auto-service-points/"+fixture.pointID+"/slots?limit=200", nil)
-	assertLocalStatus(t, status, body, http.StatusOK)
-	var replenishedSlotCount int
-	if err := pool.QueryRow(ctx, `
-		SELECT count(*) FROM slots s JOIN booking_resources r ON r.id = s.booking_resource_id
-		WHERE r.auto_service_point_id = $1::uuid AND r.name = 'Основной пост'
-	`, fixture.pointID).Scan(&replenishedSlotCount); err != nil {
-		t.Fatal(err)
-	}
-	if replenishedSlotCount != initialSlotCount {
-		t.Fatalf("rolling window was not replenished: before=%d after=%d", initialSlotCount, replenishedSlotCount)
-	}
-
-	// POST booking-requests performs the same initialization without a prior GET.
-	requestPointID := newPoint()
-	var requestServiceID string
-	if err := pool.QueryRow(ctx, `
-		INSERT INTO services (auto_service_point_id, name, duration_minutes)
-		VALUES ($1::uuid, 'Услуга для заявки', 45) RETURNING id::text
-	`, requestPointID).Scan(&requestServiceID); err != nil {
-		t.Fatal(err)
-	}
-	startsAt := time.Now().UTC().Add(72 * time.Hour).Truncate(time.Hour)
-	status, body = localAPIRequest(client, http.MethodPost, server.URL+"/api/v1/booking-requests", map[string]any{
-		"auto_service_point_id": requestPointID, "service_id": requestServiceID,
-		"desired_starts_at": startsAt, "desired_ends_at": startsAt.Add(time.Hour),
-		"customer_name": "Поздняя Заявка", "customer_phone": fixture.phone(t),
-	})
-	assertLocalStatus(t, status, body, http.StatusCreated)
-	if err := pool.QueryRow(ctx, `
-		SELECT p.booking_mode,
-			(SELECT count(*) FROM booking_resources r WHERE r.auto_service_point_id = p.id AND r.name = 'Основной пост'),
-			(SELECT count(*) FROM slots s JOIN booking_resources r ON r.id = s.booking_resource_id
-				WHERE r.auto_service_point_id = p.id AND r.name = 'Основной пост')
-		FROM auto_service_points p WHERE p.id = $1::uuid
-	`, requestPointID).Scan(&mode, &baseResources, &replenishedSlotCount); err != nil {
-		t.Fatal(err)
-	}
-	if mode != "both" || baseResources != 1 || replenishedSlotCount == 0 {
-		t.Fatalf("request did not initialize late point: mode=%s resources=%d slots=%d", mode, baseResources, replenishedSlotCount)
-	}
 }
 
 func TestLocalBookingCreationAndConfirmationRaces(t *testing.T) {
 	pool := localBookingTestPool(t)
 	fixture := newLocalFixture(t, pool)
 	server := newLocalBookingServer(t, pool)
-	client := server.Client()
+	client := newActor(t, pool, fixture).http
+	service := newMember(t, pool, fixture, "manager", "active").http
 
 	runConcurrently := func(path string, payloads []map[string]any) []localResult {
 		t.Helper()
@@ -402,8 +217,8 @@ func TestLocalBookingCreationAndConfirmationRaces(t *testing.T) {
 	}
 
 	bookingResults := runConcurrently("/api/v1/bookings", []map[string]any{
-		{"slot_id": fixture.slotIDs[0], "service_id": fixture.serviceID, "customer_name": "Первый", "customer_phone": fixture.phone(t)},
-		{"slot_id": fixture.slotIDs[0], "service_id": fixture.serviceID, "customer_name": "Второй", "customer_phone": fixture.phone(t)},
+		{"auto_service_point_id": fixture.pointID, "starts_at": fixture.slotStarts[0], "service_id": fixture.serviceID, "customer_name": "Первый", "customer_phone": fixture.phone(t)},
+		{"auto_service_point_id": fixture.pointID, "starts_at": fixture.slotStarts[0], "service_id": fixture.serviceID, "customer_name": "Второй", "customer_phone": fixture.phone(t)},
 	})
 	assertRaceStatuses(t, bookingResults, http.StatusCreated, http.StatusConflict)
 	var confirmedBookings int
@@ -424,7 +239,8 @@ func TestLocalBookingCreationAndConfirmationRaces(t *testing.T) {
 		wg.Add(1)
 		go func(id string) {
 			defer wg.Done()
-			status, body, err := localAPIRequestWithError(client, http.MethodPost, server.URL+"/api/v1/booking-requests/"+id+"/confirm", map[string]any{})
+			status, body, err := localAPIRequestWithError(service, http.MethodPost,
+				server.URL+"/api/v1/service/points/"+fixture.pointID+"/booking-requests/"+id+"/confirm", map[string]any{"version": 1})
 			results <- localResult{status: status, body: body, err: err}
 		}(item.id)
 	}
@@ -483,24 +299,18 @@ func newLocalFixture(t *testing.T, pool *pgxpool.Pool) *localFixture {
 	`, fixture.pointID).Scan(&fixture.resourceID); err != nil {
 		t.Fatal(err)
 	}
-	start := time.Now().UTC().Add(48 * time.Hour).Truncate(time.Hour)
-	addSlot := func(startsAt time.Time, blocked bool) string {
-		t.Helper()
-		var id string
-		if err := pool.QueryRow(ctx, `
-			INSERT INTO slots (booking_resource_id, time_range, is_blocked)
-			VALUES ($1::uuid, tstzrange($2, $3, '[)'), $4) RETURNING id::text
-		`, fixture.resourceID, startsAt, startsAt.Add(time.Hour), blocked).Scan(&id); err != nil {
-			t.Fatal(err)
-		}
-		return id
-	}
+	// One day with three free hours.
+	start := time.Now().UTC().Truncate(24 * time.Hour).Add(2*24*time.Hour + 9*time.Hour)
 	for index := range 3 {
 		fixture.slotStarts = append(fixture.slotStarts, start.Add(time.Duration(index)*time.Hour))
-		fixture.slotIDs = append(fixture.slotIDs, addSlot(start.Add(time.Duration(index)*time.Hour), false))
 	}
-	addSlot(start.Add(3*time.Hour), true)
-	addSlot(time.Now().UTC().Add(-2*time.Hour), false)
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO schedules (booking_resource_id, weekday, opens_at, closes_at, time_zone, slot_duration_minutes, valid_from, valid_until)
+		SELECT $1::uuid, EXTRACT(ISODOW FROM day)::integer - 1, '09:00', '12:00', 'UTC', 60, day, day
+		FROM (SELECT ($2::timestamptz AT TIME ZONE 'UTC')::date AS day) one
+	`, fixture.resourceID, start); err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() {
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
@@ -519,6 +329,8 @@ func newLocalFixture(t *testing.T, pool *pgxpool.Pool) *localFixture {
 			}
 		}
 	})
+	// Without a member nobody would answer, and the service takes no bookings.
+	newMember(t, pool, fixture, "owner", "active")
 	return fixture
 }
 

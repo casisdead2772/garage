@@ -2,66 +2,143 @@ package bookings
 
 import (
 	"context"
-	"errors"
-	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
+
+	"pasat/apps/api/internal/outbox"
 )
 
-func (s *service) CreateBooking(ctx context.Context, input createBookingInput) (Booking, error) {
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return Booking{}, fmt.Errorf("begin booking creation: %w", err)
+func (s *service) CreateBooking(ctx context.Context, clientID string, input createBookingInput) (Booking, error) {
+	return inTx(ctx, s.pool, "create booking", func(tx pgx.Tx) (Booking, error) {
+		if err := requireOwnVehicle(ctx, tx, clientID, input.GarageVehicleID); err != nil {
+			return Booking{}, err
+		}
+		minutes, err := requestedMinutes(ctx, tx, input.AutoServicePointID, input.ServiceID)
+		if err != nil {
+			return Booking{}, err
+		}
+		resourceID, occupied, err := placeBooking(ctx, tx, input.AutoServicePointID, input.StartsAt, minutes, "")
+		if err != nil {
+			return Booking{}, err
+		}
+		id, err := insertBooking(ctx, tx, input, clientID, resourceID, occupied)
+		if err != nil {
+			return Booking{}, err
+		}
+		if err := rememberClientName(ctx, tx, clientID, input.CustomerName); err != nil {
+			return Booking{}, err
+		}
+		booking, err := loadBooking(ctx, tx, id, clientScope(clientID), false)
+		if err != nil {
+			return Booking{}, err
+		}
+		return booking, recordBooking(ctx, tx, outbox.BookingCreated, byClient(clientID), nil, booking)
+	})
+}
+
+func (s *service) ListClientBookings(ctx context.Context, clientID string) ([]Booking, error) {
+	return listBookings(ctx, s.pool, clientScope(clientID))
+}
+
+func (s *service) ListPointBookings(ctx context.Context, userID, pointID string) ([]Booking, error) {
+	if err := requirePointRole(ctx, s.pool, pointID, userID, bookingRoles); err != nil {
+		return nil, err
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	clientID, err := upsertLocalClient(ctx, tx, input.CustomerName, input.CustomerPhone)
+	return listBookings(ctx, s.pool, pointScope(pointID))
+}
+
+func (s *service) CancelClientBooking(ctx context.Context, clientID, id string, input cancelBookingInput) (Booking, error) {
+	return inTx(ctx, s.pool, "cancel client booking", func(tx pgx.Tx) (Booking, error) {
+		booking, err := lockConfirmedBooking(ctx, tx, id, clientScope(clientID), input.Version)
+		if err != nil {
+			return Booking{}, err
+		}
+		if err := requireNotStarted(booking.StartsAt); err != nil {
+			return Booking{}, err
+		}
+		if err := cancelBooking(ctx, tx, id, input.Reason); err != nil {
+			return Booking{}, err
+		}
+		changed, err := loadBooking(ctx, tx, id, clientScope(clientID), false)
+		if err != nil {
+			return Booking{}, err
+		}
+		return changed, recordBooking(ctx, tx, outbox.BookingCancelled, byClient(clientID), &booking, changed)
+	})
+}
+
+// CancelPointBooking, like the cancellation by the client, leaves a visit that
+// has begun as it is.
+func (s *service) CancelPointBooking(ctx context.Context, userID, pointID, id string, input cancelBookingInput) (Booking, error) {
+	return inTx(ctx, s.pool, "cancel service booking", func(tx pgx.Tx) (Booking, error) {
+		if err := requirePointRole(ctx, tx, pointID, userID, bookingRoles); err != nil {
+			return Booking{}, err
+		}
+		booking, err := lockConfirmedBooking(ctx, tx, id, pointScope(pointID), input.Version)
+		if err != nil {
+			return Booking{}, err
+		}
+		if err := requireNotStarted(booking.StartsAt); err != nil {
+			return Booking{}, err
+		}
+		if err := cancelBooking(ctx, tx, id, input.Reason); err != nil {
+			return Booking{}, err
+		}
+		changed, err := loadBooking(ctx, tx, id, pointScope(pointID), false)
+		if err != nil {
+			return Booking{}, err
+		}
+		return changed, recordBooking(ctx, tx, outbox.BookingCancelled, byService(userID), &booking, changed)
+	})
+}
+
+// MoveClientBooking keeps the booked length: the client agreed to that job.
+func (s *service) MoveClientBooking(ctx context.Context, clientID, id string, input moveBookingInput) (Booking, error) {
+	return inTx(ctx, s.pool, "move client booking", func(tx pgx.Tx) (Booking, error) {
+		booking, err := lockConfirmedBooking(ctx, tx, id, clientScope(clientID), input.Version)
+		if err != nil {
+			return Booking{}, err
+		}
+		if err := requireNotStarted(booking.StartsAt); err != nil {
+			return Booking{}, err
+		}
+		resourceID, occupied, err := placeBooking(ctx, tx, booking.AutoServicePointID, input.StartsAt, booking.durationMinutes(), booking.ID)
+		if err != nil {
+			return Booking{}, err
+		}
+		if err := moveBooking(ctx, tx, id, resourceID, occupied); err != nil {
+			return Booking{}, err
+		}
+		changed, err := loadBooking(ctx, tx, id, clientScope(clientID), false)
+		if err != nil {
+			return Booking{}, err
+		}
+		return changed, recordBooking(ctx, tx, outbox.BookingMoved, byClient(clientID), &booking, changed)
+	})
+}
+
+func lockConfirmedBooking(ctx context.Context, tx pgx.Tx, id string, scope recordScope, version int) (Booking, error) {
+	booking, err := loadBooking(ctx, tx, id, scope, true)
 	if err != nil {
 		return Booking{}, err
 	}
-
-	slot, err := loadBookableSlot(ctx, tx, input.SlotID, input.ServiceID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return Booking{}, notFound("Available slot or service not found")
+	if err := checkVersion(booking.Version, version); err != nil {
+		return Booking{}, err
 	}
-	if err != nil {
-		return Booking{}, fmt.Errorf("load slot for booking: %w", err)
-	}
-
-	booking, err := insertBooking(ctx, tx, input, clientID, slot)
-	if err != nil {
-		return Booking{}, mapBookingWriteError("create booking", err)
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return Booking{}, mapBookingWriteError("commit booking creation", err)
+	if booking.Status != "confirmed" {
+		return Booking{}, conflict("Only a confirmed booking can be changed")
 	}
 	return booking, nil
 }
 
-func (s *service) ListBookings(ctx context.Context, pointID string) ([]Booking, error) {
-	return listBookings(ctx, s.pool, pointID)
+func requireNotStarted(startsAt time.Time) error {
+	if !startsAt.After(time.Now()) {
+		return conflict("The visit has already started")
+	}
+	return nil
 }
 
-func (s *service) CancelBooking(ctx context.Context, id, reason string) (Booking, error) {
-	booking, err := cancelBooking(ctx, s.pool, id, reason)
-	if errors.Is(err, pgx.ErrNoRows) {
-		if _, loadErr := loadBookingStatus(ctx, s.pool, id); errors.Is(loadErr, pgx.ErrNoRows) {
-			return Booking{}, notFound("Booking not found")
-		} else if loadErr != nil {
-			return Booking{}, fmt.Errorf("load booking cancellation state: %w", loadErr)
-		}
-		return Booking{}, conflict("Only a confirmed booking can be cancelled")
-	}
-	if err != nil {
-		return Booking{}, fmt.Errorf("cancel booking: %w", err)
-	}
-	return booking, nil
-}
-
-func mapBookingWriteError(operation string, err error) error {
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && (pgErr.Code == "23P01" || pgErr.Code == "23505") {
-		return conflict("The requested time is no longer available")
-	}
-	return fmt.Errorf("%s: %w", operation, err)
+func (b Booking) durationMinutes() int {
+	return int(b.EndsAt.Sub(b.StartsAt) / time.Minute)
 }

@@ -132,24 +132,6 @@ func (s *store) saveClaimDecision(ctx context.Context, tx pgx.Tx, claimID, decis
 	return err
 }
 
-func (s *store) assignClaimOwner(ctx context.Context, tx pgx.Tx, pointID, requesterID string) error {
-	_, err := tx.Exec(ctx, `
-		INSERT INTO auto_service_point_memberships (auto_service_point_id, user_id, role)
-		VALUES ($1::uuid, $2::uuid, 'owner')
-		ON CONFLICT (auto_service_point_id, user_id) DO UPDATE SET
-			role = 'owner', status = 'active', updated_at = now()
-	`, pointID, requesterID)
-	return err
-}
-
-func (s *store) markPointClaimed(ctx context.Context, tx pgx.Tx, pointID string) error {
-	_, err := tx.Exec(ctx, `
-		UPDATE auto_service_points SET claim_status = 'claimed', verification_status = 'verified', updated_at = now()
-		WHERE id = $1::uuid
-	`, pointID)
-	return err
-}
-
 func (s *store) releaseRejectedClaimPoint(ctx context.Context, tx pgx.Tx, pointID string) error {
 	_, err := tx.Exec(ctx, `
 		UPDATE auto_service_points s SET claim_status = 'unclaimed', updated_at = now()

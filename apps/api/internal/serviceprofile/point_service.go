@@ -9,9 +9,16 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/labstack/echo/v4"
+
+	"pasat/apps/api/internal/bookings"
+	"pasat/apps/api/internal/members"
 )
 
 func (s *Service) ListPoints(ctx context.Context, userID string) ([]Point, error) {
+	// Opening the cabinet accepts invitations sent to the person's number.
+	if err := members.ActivateInvitations(ctx, s.pool, userID); err != nil {
+		return nil, err
+	}
 	return s.store.ListPoints(ctx, s.pool, userID)
 }
 
@@ -78,7 +85,12 @@ func (s *Service) AdminUpdatePoint(
 		return Point{}, err
 	}
 	if err := s.store.UpdateAdminPoint(ctx, tx, pointID, input, resolvedHours); err != nil {
-		return Point{}, fmt.Errorf("update admin service point: %w", err)
+		return Point{}, err
+	}
+	if input.TimeZone.Set {
+		if err := bookings.RebuildSchedule(ctx, tx, pointID, true); err != nil {
+			return Point{}, err
+		}
 	}
 	point, err := s.store.LoadAdminPoint(ctx, tx, pointID)
 	if err != nil {
@@ -109,7 +121,7 @@ func (s *Service) AdminCreatePoint(
 	if err != nil {
 		return Point{}, err
 	}
-	if err := s.store.CreateAdminPointSource(ctx, tx, pointID); err != nil {
+	if err := s.store.CreatePointSource(ctx, tx, pointID, "admin_manual", "Создано администратором Pasat"); err != nil {
 		return Point{}, fmt.Errorf("create admin service point source: %w", err)
 	}
 	if resolvedHours.ReplaceRules {

@@ -6,29 +6,6 @@ import (
 	"time"
 )
 
-func TestNormalizePhone(t *testing.T) {
-	t.Parallel()
-	valid := map[string]string{
-		"+48501234567":       "+48501234567",
-		"+48 501 234 567":    "+48501234567",
-		"0048 501 234 567":   "+48501234567",
-		" +1.202.555.01.23 ": "+12025550123",
-	}
-	for input, expected := range valid {
-		actual, err := normalizePhone(input)
-		if err != nil {
-			t.Errorf("normalizePhone(%q) returned error: %v", input, err)
-		} else if actual != expected {
-			t.Errorf("normalizePhone(%q) = %q, want %q", input, actual, expected)
-		}
-	}
-	for _, input := range []string{"", "501234567", "+012345678", "+48501abc", "+4850123456789012", "++48501234567"} {
-		if _, err := normalizePhone(input); err == nil {
-			t.Errorf("normalizePhone(%q) unexpectedly succeeded", input)
-		}
-	}
-}
-
 func TestNormalizeHTTPURL(t *testing.T) {
 	t.Parallel()
 	valid := map[string]string{

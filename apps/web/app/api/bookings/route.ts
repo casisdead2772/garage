@@ -1,5 +1,14 @@
-import { proxyPublicApi } from "@/lib/public-api";
+import { fetchWithSession, protectedResponse } from "@/lib/protected-api";
 
 export async function POST(request: Request) {
-  return proxyPublicApi(request, "/api/v1/bookings");
+  try {
+    const { upstream, refreshed } = await fetchWithSession("/api/v1/bookings", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: await request.text(),
+    });
+    return protectedResponse(upstream, refreshed);
+  } catch {
+    return Response.json({ error: { message: "Не удалось связаться с API" } }, { status: 502 });
+  }
 }

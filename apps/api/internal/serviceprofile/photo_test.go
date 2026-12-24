@@ -270,3 +270,22 @@ func TestServeUploadRejectsSymlink(t *testing.T) {
 		t.Fatalf("ServeUpload() error = %v, want 404 for symlink", err)
 	}
 }
+
+func TestDecodePhotoMultipartRemovesMetadata(t *testing.T) {
+	const secret = "GPS 52.2297 21.0122"
+	photo := testJPEG(t)
+	comment := append([]byte{0xFF, 0xFE, 0, byte(len(secret) + 2)}, secret...)
+	dirty := append(append(append([]byte(nil), photo[:2]...), comment...), photo[2:]...)
+	dirty = append(dirty, secret...)
+
+	upload, err := decodePhotoMultipart(multipartRequest(t,
+		multipartValue{name: "photo", filename: "photo.jpg", data: dirty},
+		multipartValue{name: "updated_at", data: []byte("2026-12-14T12:34:56Z")},
+	))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(upload.data, photo) {
+		t.Fatal("stored photo must be the image without the added metadata")
+	}
+}

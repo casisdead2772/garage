@@ -70,7 +70,9 @@ func TestLocalBookingStructuredScheduleAndReplacement(t *testing.T) {
 		}
 	}
 
-	scheduleURL := server.URL + "/api/v1/local/service-points/" + fixture.pointID + "/booking-schedule"
+	driver := newActor(t, pool, fixture).http
+	client = newMember(t, pool, fixture, "owner", "active").http
+	scheduleURL := server.URL + "/api/v1/service/points/" + fixture.pointID + "/booking-schedule"
 	status, body := localAPIRequest(client, http.MethodGet, scheduleURL, nil)
 	assertLocalStatus(t, status, body, http.StatusOK)
 	var initial bookings.LocalBookingSchedule
@@ -78,52 +80,43 @@ func TestLocalBookingStructuredScheduleAndReplacement(t *testing.T) {
 	if initial.TimeZone != "Europe/Vilnius" || initial.SlotDurationMinutes != 60 || len(initial.Rules) != 7 {
 		t.Fatalf("unexpected initial schedule: %s", body)
 	}
-	fixture.resourceID = initial.BookingResourceID
-	assertScheduleRule(t, initial, 0, false, "08:00", "17:00")
-	assertScheduleRule(t, initial, 1, false, "10:00", "16:00")
-	assertScheduleRule(t, initial, 2, true, "", "")
-	assertScheduleRule(t, initial, 4, false, "09:00", "00:00")
-	assertScheduleRule(t, initial, 5, false, "11:00", "15:00")
-	assertScheduleRule(t, initial, 6, true, "", "")
-	var scheduleCount int
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM schedules WHERE booking_resource_id = $1::uuid`, fixture.resourceID).Scan(&scheduleCount); err != nil {
-		t.Fatal(err)
+	if initial.BookingResourceID != "" {
+		t.Fatalf("reading the schedule created a resource: %s", body)
 	}
-	if scheduleCount != 4 {
-		t.Fatalf("structured schedule count = %d, want 4", scheduleCount)
+	// The opening hours of the card open nothing by themselves.
+	if initial.IsEnabled || initial.OnlineBooking != "none" {
+		t.Fatalf("booking is on before the hours are saved: %s", body)
+	}
+	for weekday := range 7 {
+		assertScheduleRule(t, initial, weekday, true, "", "")
+	}
+	saveHours(t, actor{http: client}, server.URL, fixture.pointID, "Europe/Vilnius", workWeek("09:00", "18:00"))
+	if err := pool.QueryRow(ctx, `
+		INSERT INTO services (auto_service_point_id, name, duration_minutes) VALUES ($1::uuid, 'Диагностика', 60) RETURNING id::text
+	`, fixture.pointID).Scan(&fixture.serviceID); err != nil {
+		t.Fatal(err)
 	}
 
 	status, body = localAPIRequest(client, http.MethodGet, server.URL+"/api/v1/auto-service-points/"+fixture.pointID+"/slots?limit=200", nil)
 	assertLocalStatus(t, status, body, http.StatusOK)
 	var slots bookings.SlotsResponse
 	decodeLocalJSON(t, body, &slots)
-	if len(slots.Items) < 3 || len(slots.Services) == 0 {
-		t.Fatalf("not enough initialized slots/services: %s", body)
+	if len(slots.Items) < 3 {
+		t.Fatalf("not enough start times: %s", body)
 	}
-	fixture.serviceID = slots.Services[0].ID
-	occupiedSlotID := slots.Items[0].ID
-	oldFreeSlotID := slots.Items[1].ID
-	blockedSlotID := slots.Items[2].ID
 	fixture.slotStarts = []time.Time{slots.Items[0].StartsAt}
-	if _, err := pool.Exec(ctx, `UPDATE slots SET is_blocked = true WHERE id = $1::uuid`, blockedSlotID); err != nil {
-		t.Fatal(err)
-	}
-	var pastSlotID string
-	if err := pool.QueryRow(ctx, `
-		INSERT INTO slots (booking_resource_id, time_range)
-		VALUES ($1::uuid, tstzrange($2, $3, '[)')) RETURNING id::text
-	`, fixture.resourceID, time.Now().Add(-48*time.Hour), time.Now().Add(-47*time.Hour)).Scan(&pastSlotID); err != nil {
-		t.Fatal(err)
-	}
 
-	status, body = localAPIRequest(client, http.MethodPost, server.URL+"/api/v1/bookings", map[string]any{
-		"slot_id": occupiedSlotID, "service_id": fixture.serviceID,
+	status, body = localAPIRequest(driver, http.MethodPost, server.URL+"/api/v1/bookings", map[string]any{
+		"auto_service_point_id": fixture.pointID, "starts_at": fixture.slotStarts[0], "service_id": fixture.serviceID,
 		"customer_name": "Занятый Слот", "customer_phone": fixture.phone(t),
 	})
 	assertLocalStatus(t, status, body, http.StatusCreated)
-	confirmedRequest := createLocalRequest(t, client, server.URL, fixture,
+	var occupied bookings.Booking
+	decodeLocalJSON(t, body, &occupied)
+	fixture.resourceID = occupied.BookingResourceID
+	confirmedRequest := createLocalRequest(t, driver, server.URL, fixture,
 		time.Now().UTC().Add(96*time.Hour).Truncate(time.Hour), time.Now().UTC().Add(97*time.Hour).Truncate(time.Hour))
-	status, body = localAPIRequest(client, http.MethodPost, server.URL+"/api/v1/booking-requests/"+confirmedRequest.ID+"/confirm", map[string]any{})
+	status, body = localAPIRequest(client, http.MethodPost, server.URL+"/api/v1/service/points/"+fixture.pointID+"/booking-requests/"+confirmedRequest.ID+"/confirm", map[string]any{"version": 1})
 	assertLocalStatus(t, status, body, http.StatusOK)
 
 	putRules := make([]map[string]any, 7)
@@ -146,21 +139,25 @@ func TestLocalBookingStructuredScheduleAndReplacement(t *testing.T) {
 	assertScheduleRule(t, replaced, 5, false, "12:00", "14:00")
 	assertScheduleRule(t, replaced, 0, true, "", "")
 
-	var occupiedExists, oldFreeExists, blockedExists, pastExists bool
-	if err := pool.QueryRow(ctx, `
-		SELECT
-			EXISTS(SELECT 1 FROM slots WHERE id = $1::uuid),
-			EXISTS(SELECT 1 FROM slots WHERE id = $2::uuid),
-			EXISTS(SELECT 1 FROM slots WHERE id = $3::uuid AND is_blocked),
-			EXISTS(SELECT 1 FROM slots WHERE id = $4::uuid)
-	`, occupiedSlotID, oldFreeSlotID, blockedSlotID, pastSlotID).Scan(
-		&occupiedExists, &oldFreeExists, &blockedExists, &pastExists,
-	); err != nil {
+	// The new hours are offered at once, in the zone of the service.
+	status, body = localAPIRequest(client, http.MethodGet, server.URL+"/api/v1/auto-service-points/"+fixture.pointID+"/slots?limit=200", nil)
+	assertLocalStatus(t, status, body, http.StatusOK)
+	decodeLocalJSON(t, body, &slots)
+	vilnius, err := time.LoadLocation("Europe/Vilnius")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if !occupiedExists || oldFreeExists || !blockedExists || !pastExists {
-		t.Fatalf("slot preservation: occupied=%v oldFree=%v blocked=%v past=%v",
-			occupiedExists, oldFreeExists, blockedExists, pastExists)
+	for _, slot := range slots.Items {
+		local := slot.StartsAt.In(vilnius)
+		clock := local.Format("15:04")
+		if local.Weekday() == time.Wednesday && clock >= "10:15" && clock <= "12:15" ||
+			local.Weekday() == time.Saturday && clock >= "12:00" && clock <= "13:30" {
+			continue
+		}
+		t.Fatalf("start time %s is outside the saved hours", local)
+	}
+	if len(slots.Items) == 0 || slots.SlotDurationMinutes != 30 {
+		t.Fatalf("saved hours are not offered: %s", body)
 	}
 	var bookingCount, confirmedRequestCount int
 	if err := pool.QueryRow(ctx, `
@@ -173,6 +170,7 @@ func TestLocalBookingStructuredScheduleAndReplacement(t *testing.T) {
 	if bookingCount != 1 || confirmedRequestCount != 1 {
 		t.Fatalf("PUT removed domain records: bookings=%d confirmedRequests=%d", bookingCount, confirmedRequestCount)
 	}
+	var scheduleCount int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM schedules WHERE booking_resource_id = $1::uuid`, fixture.resourceID).Scan(&scheduleCount); err != nil {
 		t.Fatal(err)
 	}
@@ -180,54 +178,18 @@ func TestLocalBookingStructuredScheduleAndReplacement(t *testing.T) {
 		t.Fatalf("replacement schedule count = %d, want 2", scheduleCount)
 	}
 
-	var slotCountBeforeRepeat int
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM slots WHERE booking_resource_id = $1::uuid`, fixture.resourceID).Scan(&slotCountBeforeRepeat); err != nil {
-		t.Fatal(err)
-	}
-	status, body = localAPIRequest(client, http.MethodGet, server.URL+"/api/v1/auto-service-points/"+fixture.pointID+"/slots?limit=200", nil)
-	assertLocalStatus(t, status, body, http.StatusOK)
-	status, body = localAPIRequest(client, http.MethodGet, scheduleURL, nil)
-	assertLocalStatus(t, status, body, http.StatusOK)
-	var slotCountAfterRepeat int
-	if err := pool.QueryRow(ctx, `
-		SELECT count(*), count(DISTINCT starts_at) FROM slots WHERE booking_resource_id = $1::uuid
-	`, fixture.resourceID).Scan(&slotCountAfterRepeat, &scheduleCount); err != nil {
-		t.Fatal(err)
-	}
-	if slotCountAfterRepeat != slotCountBeforeRepeat || scheduleCount != slotCountAfterRepeat {
-		t.Fatalf("repeat replenishment duplicated slots: before=%d after=%d distinct=%d",
-			slotCountBeforeRepeat, slotCountAfterRepeat, scheduleCount)
-	}
-
-	// An all-closed week has no schedules rows. Its metadata must prevent the
-	// next lazy initialization from restoring the 09:00-18:00 fallback.
-	for weekday := range 7 {
-		putRules[weekday] = map[string]any{
-			"weekday": weekday, "is_closed": true, "opens_at": nil, "closes_at": nil,
-		}
-	}
-	closedPayload := map[string]any{
-		"booking_resource_id": fixture.resourceID, "time_zone": "UTC",
-		"slot_duration_minutes": 45, "rules": putRules,
-	}
-	status, body = localAPIRequest(client, http.MethodPut, scheduleURL, closedPayload)
-	assertLocalStatus(t, status, body, http.StatusOK)
-	status, body = localAPIRequest(client, http.MethodGet, scheduleURL, nil)
+	// Switching off closes the time and leaves the records alone.
+	status, body = localAPIRequest(client, http.MethodDelete, scheduleURL, nil)
 	assertLocalStatus(t, status, body, http.StatusOK)
 	var closedSchedule bookings.LocalBookingSchedule
 	decodeLocalJSON(t, body, &closedSchedule)
-	if closedSchedule.TimeZone != "UTC" || closedSchedule.SlotDurationMinutes != 45 || len(closedSchedule.Rules) != 7 {
-		t.Fatalf("all-closed metadata was not preserved: %s", body)
+	if closedSchedule.IsEnabled || closedSchedule.OnlineBooking != "request" || closedSchedule.SlotDurationMinutes != 30 {
+		t.Fatalf("unexpected state after switching off: %s", body)
 	}
 	for weekday := range 7 {
 		assertScheduleRule(t, closedSchedule, weekday, true, "", "")
 	}
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM schedules WHERE booking_resource_id = $1::uuid`, fixture.resourceID).Scan(&scheduleCount); err != nil {
-		t.Fatal(err)
-	}
-	if scheduleCount != 0 {
-		t.Fatalf("all-closed week restored %d fallback schedules", scheduleCount)
-	}
+	assertIntervals(t, pool, fixture.pointID, 2)
 
 	badPayload := map[string]any{
 		"booking_resource_id": fixture.resourceID, "time_zone": "Europe/Vilnius",
@@ -235,7 +197,7 @@ func TestLocalBookingStructuredScheduleAndReplacement(t *testing.T) {
 	}
 	status, body = localAPIRequest(client, http.MethodPut, scheduleURL, badPayload)
 	assertLocalStatus(t, status, body, http.StatusBadRequest)
-	status, body = localAPIRequest(client, http.MethodGet, server.URL+"/api/v1/local/service-points/not-a-uuid/booking-schedule", nil)
+	status, body = localAPIRequest(client, http.MethodGet, server.URL+"/api/v1/service/points/not-a-uuid/booking-schedule", nil)
 	assertLocalStatus(t, status, body, http.StatusBadRequest)
 }
 
