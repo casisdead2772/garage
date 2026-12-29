@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"pasat/apps/api/internal/onlinebooking"
 	"pasat/apps/api/internal/search"
 )
 
@@ -54,8 +55,24 @@ func timeTables(at string) string {
 		)`, at)
 }
 
+// anyMake finds services that take every car: washes, tyre shops, inspections and detailing name
+// makes only when they are limited to them. For a garage the lack of a make tells nothing.
+const anyMake = `(s.category <> 'car_repair' AND NOT EXISTS (
+		SELECT 1 FROM auto_service_point_tags pt JOIN tags t ON t.id = pt.tag_id AND t.is_active
+		WHERE pt.auto_service_point_id = s.id AND t.kind = 'vehicle_make'
+	))`
+
+// forMake adds those services to the ones of the make, but only when the request also says what to
+// do: a make alone asks for its garages, not for every car wash.
+func forMake(condition string, query search.Query, plan search.Plan) string {
+	if len(query.Categories)+len(query.Tags)+len(plan.Categories)+len(plan.Works) == 0 {
+		return condition
+	}
+	return "(" + condition + " OR " + anyMake + ")"
+}
+
 // filterConditions are the filters chosen in the interface.
-func filterConditions(query search.Query, args *arguments) []string {
+func filterConditions(query search.Query, plan search.Plan, args *arguments) []string {
 	var conditions []string
 	if len(query.Categories) > 0 {
 		conditions = append(conditions, "s.category = ANY("+args.add(query.Categories)+"::text[])")
@@ -74,7 +91,7 @@ func filterConditions(query search.Query, args *arguments) []string {
 		conditions = append(conditions, tagCondition("'specialization', 'vehicle_make'", query.Tags))
 	}
 	if len(query.Makes) > 0 {
-		conditions = append(conditions, tagCondition("'vehicle_make'", query.Makes))
+		conditions = append(conditions, forMake(tagCondition("'vehicle_make'", query.Makes), query, plan))
 	}
 	if query.PriceCategory != "" {
 		conditions = append(conditions, "s.price_category = "+args.add(query.PriceCategory))
@@ -96,6 +113,17 @@ func filterConditions(query search.Query, args *arguments) []string {
 	}
 	if query.Radius != nil {
 		conditions = append(conditions, within(*query.Radius, args))
+	}
+	if query.IDs != nil {
+		conditions = append(conditions, "s.id = ANY("+args.add(query.IDs)+"::uuid[])")
+	}
+	if query.Bookable {
+		conditions = append(conditions, "(("+onlinebooking.Column+") <> 'none' OR "+onlinebooking.DayColumn+")")
+	}
+	if area := query.Area; area != nil {
+		conditions = append(conditions, fmt.Sprintf(
+			"ST_Intersects(s.location::geometry, ST_MakeEnvelope(%s::float8, %s::float8, %s::float8, %s::float8, 4326))",
+			args.add(area.West), args.add(area.South), args.add(area.East), args.add(area.North)))
 	}
 	return conditions
 }
@@ -184,6 +212,7 @@ const (
 	makeScore         = 4.0
 	carMakeScore      = 3.0
 	nameScore         = 20.0
+	ownOfferScore     = 11.0 // a little above the best fit of a recognised work
 	wordScore         = 1.0
 	nearScore         = 300.0
 	cheapScore        = 1000.0
@@ -210,7 +239,7 @@ func scoredPoints(query search.Query, plan search.Plan, at time.Time) (string, *
 	for index, group := range plan.Makes {
 		name := fmt.Sprintf("make_%d", index)
 		tables = append(tables, name+" AS MATERIALIZED ("+makeTable(group, args)+")")
-		conditions = append(conditions, "s.id IN (SELECT point_id FROM "+name+")")
+		conditions = append(conditions, forMake("s.id IN (SELECT point_id FROM "+name+")", query, plan))
 		joins = append(joins, "LEFT JOIN "+name+" ON "+name+".point_id = s.id")
 		term("%g * COALESCE(%s.fit, 0)", makeScore*query.Weights.VehicleMake/float64(len(plan.Makes)), name)
 	}
@@ -241,6 +270,9 @@ func scoredPoints(query search.Query, plan search.Plan, at time.Time) (string, *
 	if plan.FreeIDs != nil {
 		conditions = append(conditions, "s.id = ANY("+args.add(plan.FreeIDs)+"::uuid[])")
 	}
+	if plan.FreeOnIDs != nil {
+		conditions = append(conditions, "s.id = ANY("+args.add(plan.FreeOnIDs)+"::uuid[])")
+	}
 	if plan.Nothing {
 		conditions = append(conditions, "false")
 	}
@@ -253,8 +285,22 @@ func scoredPoints(query search.Query, plan search.Plan, at time.Time) (string, *
 			UNION
 			SELECT s.id FROM auto_service_points s
 			WHERE s.is_active AND s.search_name LIKE '%%' || %[1]s || '%%' AND ' ' || s.search_name LIKE '%% ' || %[1]s || '%%'`, name)
+		if plan.FreeOnIDs != nil {
+			matched += " AND s.id = ANY(" + args.add(plan.FreeOnIDs) + "::uuid[])"
+		}
+		// A make in the name of a car wash does not make it a service for that make.
+		inName := nameScore * query.Weights.Name
+		if len(plan.Makes) > 0 && len(plan.Words) == 0 {
+			inName = 0
+		}
+		if own := ownOffer(plan, args); own != "" {
+			matched += " UNION SELECT id FROM (" + own + ") own"
+			tables = append(tables, "own_offer AS MATERIALIZED ("+own+")")
+			joins = append(joins, "LEFT JOIN own_offer ON own_offer.id = s.id")
+			term("CASE WHEN own_offer.id IS NOT NULL THEN %g ELSE 0 END", ownOfferScore*query.Weights.Work)
+		}
 		term("CASE WHEN s.search_name = %[1]s THEN %[2]g WHEN ' ' || s.search_name LIKE '%% ' || %[1]s || '%%' THEN %[3]g ELSE 0 END",
-			name, exactNameScore, nameScore*query.Weights.Name)
+			name, exactNameScore, inName)
 	}
 	tables = append(tables, "matched AS MATERIALIZED ("+matched+")")
 
@@ -263,7 +309,7 @@ func scoredPoints(query search.Query, plan search.Plan, at time.Time) (string, *
 			args.add(plan.CarMakeID), carMakeScore*query.Weights.VehicleMake)
 	}
 	distance := "0::float8"
-	var quality qualityInput
+	quality := qualityInput{day: at.Unix() / (24 * 60 * 60)}
 	if query.Radius != nil {
 		distance = "ST_Distance(s.location, " + point(query.Radius.Latitude, query.Radius.Longitude, args) + ")"
 		quality.distance = distance
@@ -278,7 +324,7 @@ func scoredPoints(query search.Query, plan search.Plan, at time.Time) (string, *
 		}
 		term("CASE s.price_category WHEN 'economy' THEN %g WHEN 'premium' THEN 0 ELSE %g END", cheapSegmentScore, cheapSegmentScore/2)
 	}
-	filters := filterConditions(query, args)
+	filters := filterConditions(query, plan, args)
 	for _, hours := range plan.Hours {
 		filters = append(filters, hoursConditions[hours])
 	}
@@ -290,6 +336,23 @@ func scoredPoints(query search.Query, plan search.Plan, at time.Time) (string, *
 	if len(filters) > 0 {
 		where = "WHERE " + strings.Join(filters, " AND ")
 	}
+	score := relevance + " + " + qualityScore(query.Weights.Quality, quality)
+	switch query.Sort {
+	case search.SortDistance:
+		// Equal scores are ordered by the distance. An approximate address goes last.
+		score = "CASE WHEN " + approximateLocation + " THEN -1 ELSE 0 END"
+	case search.SortSoon:
+		ids, minutes := make([]string, len(plan.Soon)), make([]int64, len(plan.Soon))
+		for index, item := range plan.Soon {
+			ids[index], minutes[index] = item.ID, item.Minutes
+		}
+		joins = append(joins, fmt.Sprintf("LEFT JOIN unnest(%s::uuid[], %s::bigint[]) AS soon(id, minutes) ON soon.id = s.id", args.add(ids), args.add(minutes)))
+		score = "COALESCE(-soon.minutes, -1e12)"
+	}
+	if query.Sort != "" {
+		// Keeps every parameter in use: PostgreSQL cannot tell the type of an unused one.
+		score += " + 0 * (" + relevance + ")"
+	}
 	tables = append(tables,
 		`open_now AS MATERIALIZED (
 			SELECT oh.point_id
@@ -300,15 +363,27 @@ func scoredPoints(query search.Query, plan search.Plan, at time.Time) (string, *
 			WHERE NOT oh.is_closed AND oh.weekday = z.weekday AND oh.local_minutes @> z.minute
 		)`,
 		fmt.Sprintf(`scored AS MATERIALIZED (
-			SELECT s.id, (%s + %s)::float8 AS score, %s AS distance_meters
+			SELECT s.id, (%s)::float8 AS score, %s AS distance_meters
 			FROM matched
 			JOIN auto_service_points s ON s.id = matched.id
 			JOIN zones z ON z.time_zone = s.time_zone
 			%s
 			%s
-		)`, relevance, qualityScore(query.Weights.Quality, quality), distance, strings.Join(joins, "\n\t\t\t"), where),
+		)`, score, distance, strings.Join(joins, "\n\t\t\t"), where),
 	)
 	return "WITH " + strings.Join(tables, ",\n"), args
+}
+
+// ownOffer lists services with an offer that has every typed word in its name, but no recognised
+// work: owners describe rare work in their own words. Empty for a single word, which is too vague.
+func ownOffer(plan search.Plan, args *arguments) string {
+	if len(plan.Works) == 0 || len(strings.Fields(plan.Name)) < 2 {
+		return ""
+	}
+	return fmt.Sprintf(`SELECT DISTINCT offer.auto_service_point_id AS id
+		FROM services offer JOIN auto_service_points p ON p.id = offer.auto_service_point_id AND p.is_active
+		WHERE offer.is_active AND offer.work_tag_id IS NULL
+			AND to_tsvector(%[1]s, offer.name) @@ plainto_tsquery(%[1]s, %[2]s)`, textConfiguration, args.add(plan.Name))
 }
 
 const approximateLocation = `'approximate_location' = ANY (s.quality_flags)`
@@ -323,6 +398,10 @@ func matchedOffers(plan search.Plan, args *arguments) string {
 	for _, word := range plan.Words {
 		conditions = append(conditions, "offer.search_document @@ "+textQuery(word, args))
 	}
+	if len(plan.Works) > 0 && len(strings.Fields(plan.Name)) >= 2 {
+		conditions = append(conditions, fmt.Sprintf("offer.work_tag_id IS NULL AND to_tsvector(%[1]s, offer.name) @@ plainto_tsquery(%[1]s, %[2]s)",
+			textConfiguration, args.add(plan.Name)))
+	}
 	if len(conditions) == 0 {
 		return "'[]'::jsonb"
 	}
@@ -330,7 +409,8 @@ func matchedOffers(plan search.Plan, args *arguments) string {
 		SELECT jsonb_agg(jsonb_build_object(
 			'id', best.id, 'name', best.name, 'duration_minutes', best.duration_minutes,
 			'price_kind', best.price_kind, 'price_minor', best.price_minor,
-			'price_to_minor', best.price_to_minor, 'currency', COALESCE(best.currency, '')
+			'price_to_minor', best.price_to_minor, 'currency', COALESCE(best.currency, ''),
+			'price_includes', best.price_includes, 'price_conditions', best.price_conditions
 		) ORDER BY best.price_minor NULLS LAST, best.name)
 		FROM (
 			SELECT offer.* FROM services offer

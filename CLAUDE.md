@@ -18,6 +18,7 @@ make up              # create .env from .env.example if missing, build and run t
 make down
 make logs
 make seed           # demo services, accounts, garage and bookings; needs a database created from the current migrations
+make seed-catalog   # optional, after make seed: about 230 more services covering every work, make and district
 make check           # compose config, API vet/test/build, lint + build for web and admin
 make check-android   # unit tests, lint and debug assembly
 docker compose watch web   # sync web sources into the dev container
@@ -67,7 +68,7 @@ docker compose exec api bootstrap-admin -config /etc/garage/config.yaml -phone +
 - Errors: return `echo.NewHTTPError` with a client-safe message, or a wrapped error for a 500. `httpserver/errors.go` renders both into `{"error": {code, message, request_id}}`. `bookings` uses its own application errors, converted with `asHTTPError`.
 - Request bodies: decode with `request.JSON`, which rejects unknown fields and bodies over 16 KiB. Adding a field to a client therefore requires adding it to the API input first.
 - Auth: phone OTP, then an access token plus a rotating refresh token. `RequireAuth` reloads session, user status and roles from the database on each request; `RequireRoles` guards `/api/v1/admin/*`. Access to `/api/v1/service/*` depends on membership of the specific service point, not only on role.
-- Search: `internal/search` holds the query, cursor and ranking types; `internal/search/postgres` builds the SQL (weights come from `config.yaml`). The score has two layers: relevance, rounded to whole points (`query.go`), and quality signals such as distance or verification, which together stay below one point and only order equally relevant services. To prefer services for a new reason, add a signal to `qualitySignals` in `postgres/quality.go`, its weight to `search.QualityWeights` (with `Total`) and `config.SearchQuality`, and a case in `layers_integration_test.go`; leave the relevance alone. Symptom rules are in `symptoms.go`; free time comes from `bookings` through `WithFreeTime`, wired in `server.go`.
+- Search: `internal/search` holds the query, cursor and ranking types; `internal/search/postgres` builds the SQL (weights come from `config.yaml`). The score has two layers: relevance, rounded to whole points (`query.go`), and quality signals such as distance or verification, which together stay below one point and only order equally relevant services. To prefer services for a new reason, add a signal to `qualitySignals` in `postgres/quality.go`, its weight to `search.QualityWeights` (with `Total`) and `config.SearchQuality`, and a case in `layers_integration_test.go`; leave the relevance alone. Symptom rules are in `symptoms.go`; free time comes from `bookings` through `WithFreeTime`, wired in `server.go`. The catalog also filters by `area` (map viewport), `free_on` (day with free time), `bookable` and `ids`, and `sort` replaces the ranking order. A make hides garages that do not list it, but not washes, tyre shops, inspections and detailing without listed makes once a category or a work is chosen (`forMake`). In web, `features/catalog/choices.ts` decides which earlier choices a new one replaces.
 - Tags: specializations ("works") and vehicle makes share the `tags` table, distinguished by `kind`. A service offer links to a work through `services.work_tag_id`.
 
 Booking:
@@ -76,11 +77,13 @@ Booking:
 - Free time is computed on read from the booking hours saved by the service minus booked intervals. Without saved hours, or with `auto_service_points.time_booking_enabled` off, there is no free time. Public GETs must not write.
 - Day booking is separate: `day_booking_settings` holds the cars per weekday and the drop-off window, and each booked day takes a numbered row in `booking_day_places`, whose unique constraint prevents overfilling. Create and move accept either `date` or `starts_at`.
 - Overlaps are prevented in the database by the exclusion constraint on `booking_resource_intervals`. Go writes these rows: call `bookings.SyncBookedInterval` in the same transaction whenever the status, time, days or resource of a booking or request changes; it keeps the day places too.
+- The service adds visits itself with `POST …/points/:point_id/bookings` (`point_visits.go`). Such a booking has no `client_id`, and an empty `customer_name` means time kept by the service. Code that reads bookings must handle both; no outbox event is written without a client.
+- One car at a time is one "post" (`booking_resources`). `posts` in the booking schedule sets their number, and all posts share the same hours.
 - Tag moderation filtering is disabled in catalog and search (see the `TODO: Restore moderation filtering` comments).
 
-Work reports: `internal/workreports` covers the service side (`/api/v1/service/points/:point_id/work-reports`) and the driver side (`/api/v1/my/work-reports`). Sending completes the visit and writes `report.ready`; accepting records the work in the garage in one transaction and moves reminders, and repeated acceptance updates the same entry. The mock recogniser runs only in development and test.
+Work reports: `internal/workreports` covers the service side (`/api/v1/service/points/:point_id/work-reports`) and the driver side (`/api/v1/my/work-reports`). Sending completes the visit and writes `report.ready`; accepting records the work in the garage in one transaction and moves reminders, and repeated acceptance updates the same entry. The mock recogniser runs only in development and test. A sent report can be shared by a link (`shares.go`): the token travels in the `Work-Report-Token` header, only its hash is stored, and the public answer has no name, phone, plate or photos.
 
-Notifications: domain code writes `outbox_events` in the transaction of the change; a worker inside the API process delivers them (in-app, SMS, Telegram) at least once.
+Notifications: domain code writes `outbox_events` in the transaction of the change; a worker inside the API process delivers them (in-app, SMS, Telegram) at least once. A driver may connect a personal chat (`personal_telegram_connections`), which replaces SMS; maintenance reminders go only to Telegram and the site. Service chats are separate (`telegram_connections`).
 
 Migrations are golang-migrate `up`/`down` pairs in `apps/api/migrations`, applied by the `migrate` service before the API starts. Several of them have dedicated integration tests that read the SQL files.
 
@@ -95,7 +98,7 @@ The browser never calls the Go API directly. Route handlers in `app/api/**` act 
 - `lib/api-client.ts`: browser-side `apiRequest` for `/api/*`. API messages are in English, so it shows Russian texts by status; pass `messages` for context-specific ones.
 - In web, `/api/service/[...path]` and `/api/garage/[...path]` are catch-all proxies, so new API endpoints under those prefixes need no new route file. They export only specific HTTP methods.
 
-Web screens live in `features/{catalog,service,booking,my-bookings,service-bookings,cabinet,garage,reports}`; `app/` holds routes and the site shell. Client data in web goes through TanStack Query with implicit refetching disabled. Admin renders data on the server and does not use it.
+Web screens live in `features/{catalog,service,booking,my-bookings,service-bookings,cabinet,favorites,garage,notifications,reports}`; `app/` holds routes and the site shell. Client data in web goes through TanStack Query with implicit refetching disabled. Admin renders data on the server and does not use it.
 
 UI primitives (Radix, cva, lucide icons) are in `components/ui`, theme tokens in `app/globals.css`. Web and admin share no package: `components/ui` and `lib/{cn,api-client,safe-next,session-refresh}.ts` are copies, so apply changes to both.
 

@@ -10,7 +10,7 @@ import (
 
 func TestFilterConditionsSeparateWorksAndVehicleMakes(t *testing.T) {
 	args := &arguments{}
-	conditions := filterConditions(search.Query{Tags: []string{"wheel-alignment", "body-repair"}, Makes: []string{"bmw", "audi"}}, args)
+	conditions := filterConditions(search.Query{Tags: []string{"wheel-alignment", "body-repair"}, Makes: []string{"bmw", "audi"}}, search.Plan{}, args)
 	if len(conditions) != 2 || !strings.Contains(conditions[0], "t.kind IN ('specialization', 'vehicle_make')") || !strings.Contains(conditions[1], "t.kind IN ('vehicle_make')") {
 		t.Fatalf("work and make filters must compose by AND: %#v", conditions)
 	}
@@ -21,7 +21,7 @@ func TestFilterConditionsSeparateWorksAndVehicleMakes(t *testing.T) {
 
 func TestNoFiltersAddNoConditions(t *testing.T) {
 	args := &arguments{}
-	if conditions := filterConditions(search.Query{}, args); len(conditions) != 0 || len(args.values) != 0 {
+	if conditions := filterConditions(search.Query{}, search.Plan{}, args); len(conditions) != 0 || len(args.values) != 0 {
 		t.Fatalf("conditions/args = %#v/%#v, want none", conditions, args.values)
 	}
 }

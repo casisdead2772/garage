@@ -1,16 +1,18 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CopyPlus } from "lucide-react";
+import { Check, CopyPlus } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Alert } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, SectionHeader } from "@/components/ui/card";
 import { Combobox } from "@/components/ui/combobox";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Field, Input } from "@/components/ui/field";
 import { Skeleton } from "@/components/ui/states";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ToggleChip } from "@/components/ui/toggle-chip";
 import { hoursDraft, hoursErrors, hoursPatch, type HoursDays } from "@/features/cabinet/hours/hours-draft";
 import { WeekEditor } from "@/features/cabinet/hours/hours-editor";
@@ -21,7 +23,7 @@ import type { OpeningHoursRule, OpeningHoursWeekday } from "@/lib/auto-service-p
 import type { BookingSchedule } from "@/lib/bookings";
 import { canEditCard, type ServiceProfilePoint } from "@/lib/service-cabinet";
 import { DayBooking } from "./day-booking";
-import { deleteSchedule, fetchSchedule, saveSchedule, serviceBookingKeys } from "./api";
+import { deleteSchedule, fetchDayBooking, fetchSchedule, saveSchedule, serviceBookingKeys } from "./api";
 
 /** Longer lists start folded. */
 const OPEN_CHIPS = 24;
@@ -42,14 +44,20 @@ export function BookingHours({ point }: { point: ServiceProfilePoint }) {
     staleTime: Infinity,
     gcTime: 0,
   });
+  const days = useQuery({ queryKey: serviceBookingKeys.dayBooking(point.id), queryFn: () => fetchDayBooking(point.id), staleTime: Infinity, gcTime: 0 });
+  const [way, setWay] = useState<string | null>(null);
   return (
     <Card className="scroll-mt-40" id="booking-hours">
       <SectionHeader title="Онлайн-запись" description="Клиент может оставить машину на день или приехать к определённому часу. Можно включить что-то одно или оба способа." />
-      <DayBooking point={point} />
-      <div className="mt-8 border-t border-line pt-6">
-        <h3 className="text-lg font-bold tracking-[-0.02em]">По времени</h3>
-        <p className="mt-1 text-sm leading-6 text-muted">Часы, в которые клиенты сами выбирают свободное время. Они не зависят от часов работы в карточке.</p>
-      </div>
+      <Tabs className="mt-5" value={way ?? (days.data?.is_enabled || !query.data?.is_enabled ? "day" : "time")} onValueChange={setWay}>
+        <TabsList className="relative flex w-full sm:inline-flex sm:w-auto" aria-label="Способ записи">
+          <TabsTrigger value="day">На день{days.data?.is_enabled && <Badge tone="success"><Check className="size-3.5" aria-hidden="true" /><span className="sr-only">Включено</span></Badge>}</TabsTrigger>
+          <TabsTrigger value="time">По времени{query.data?.is_enabled && <Badge tone="success"><Check className="size-3.5" aria-hidden="true" /><span className="sr-only">Включено</span></Badge>}</TabsTrigger>
+        </TabsList>
+        {/* The hidden form stays mounted, so nothing typed is lost. */}
+        <TabsContent className="data-[state=inactive]:hidden" value="day" forceMount><DayBooking point={point} /></TabsContent>
+        <TabsContent className="mt-5 data-[state=inactive]:hidden" value="time" forceMount>
+        <p className="text-sm leading-6 text-muted">Часы, в которые клиенты сами выбирают свободное время. Они не зависят от часов работы в карточке.</p>
       {query.isPending && <div className="mt-5" role="status" aria-label="Загружаем часы записи"><Skeleton className="h-72" /></div>}
       {query.isError && (
         <Alert className="mt-5" title="Не удалось загрузить часы записи" action={<Button size="sm" variant="secondary" className="min-h-11" loading={query.isFetching} onClick={() => void query.refetch()}>Повторить</Button>}>
@@ -57,6 +65,8 @@ export function BookingHours({ point }: { point: ServiceProfilePoint }) {
         </Alert>
       )}
       {query.data && <ScheduleForm key={query.dataUpdatedAt} point={point} schedule={query.data} />}
+        </TabsContent>
+      </Tabs>
     </Card>
   );
 }
@@ -66,6 +76,7 @@ function ScheduleForm({ point, schedule }: { point: ServiceProfilePoint; schedul
   const canEdit = canEditCard(point);
   const [saved] = useState(() => daysOf(schedule.rules));
   const [days, setDays] = useState(saved);
+  const [posts, setPosts] = useState(String(schedule.posts));
   const [slotMinutes, setSlotMinutes] = useState(String(schedule.slot_duration_minutes));
   const [timeZone, setTimeZone] = useState(schedule.time_zone);
   const [frames, setFrames] = useState<SlotFrames>({});
@@ -78,6 +89,7 @@ function ScheduleForm({ point, schedule }: { point: ServiceProfilePoint; schedul
       booking_resource_id: schedule.booking_resource_id,
       time_zone: timeZone,
       slot_duration_minutes: Number(slotMinutes),
+      posts: Number(posts),
       rules: rulesOf(days),
     }),
     onSuccess: (next) => {
@@ -96,7 +108,8 @@ function ScheduleForm({ point, schedule }: { point: ServiceProfilePoint; schedul
   const errors = hoursErrors({ mode: "structured", days, raw: "", cleared: false });
   const minutes = Number(slotMinutes);
   const minutesError = Number.isInteger(minutes) && minutes >= 5 && minutes <= 240 ? undefined : "Целое число от 5 до 240";
-  const dirty = slotMinutes !== String(schedule.slot_duration_minutes) || timeZone !== schedule.time_zone
+  const postsError = Number.isInteger(Number(posts)) && Number(posts) >= 1 && Number(posts) <= 20 ? undefined : "Целое число от 1 до 20";
+  const dirty = posts !== String(schedule.posts) || slotMinutes !== String(schedule.slot_duration_minutes) || timeZone !== schedule.time_zone
     || JSON.stringify(rulesOf(days)) !== JSON.stringify(rulesOf(saved));
   const hasSavedHours = schedule.rules.some((rule) => !rule.is_closed);
   const busy = save.isPending || close.isPending;
@@ -143,7 +156,7 @@ function ScheduleForm({ point, schedule }: { point: ServiceProfilePoint; schedul
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
-    if (minutesError || Object.keys(errors).length > 0) setProblem("Исправьте отмеченные поля.");
+    if (minutesError || postsError || Object.keys(errors).length > 0) setProblem("Исправьте отмеченные поля.");
     else if (rulesOf(days).every((rule) => rule.is_closed)) setProblem("Укажите часы хотя бы для одного дня.");
     else save.mutate();
   }
@@ -167,8 +180,11 @@ function ScheduleForm({ point, schedule }: { point: ServiceProfilePoint; schedul
 
       <fieldset className="grid min-w-0 gap-5" disabled={busy || !canEdit}>
         <legend className="sr-only">Часы записи</legend>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Длительность одной записи, мин" error={minutesError}>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Field label="Машин одновременно" error={postsError}>
+            <Input type="number" inputMode="numeric" min={1} max={20} value={posts} aria-invalid={Boolean(postsError)} onChange={(event) => change(() => setPosts(event.target.value))} />
+          </Field>
+          <Field label="Одна запись, мин" error={minutesError}>
             <Input type="number" inputMode="numeric" min={5} max={240} step={5} value={slotMinutes} aria-invalid={Boolean(minutesError)} onChange={(event) => change(() => setSlotMinutes(event.target.value))} />
           </Field>
           <Field label="Часовой пояс">
@@ -184,7 +200,7 @@ function ScheduleForm({ point, schedule }: { point: ServiceProfilePoint; schedul
               <CopyPlus className="size-4" aria-hidden="true" /> Заполнить по часам работы
             </Button>
           )}
-          <p className="text-sm leading-6 text-muted">Перерыв на обед: два интервала в одном дне. Ночная смена: 18:00–02:00. Круглые сутки: 00:00–00:00. Нажмите на слот под днём, чтобы убрать его из записи или вернуть.</p>
+          <p className="text-sm leading-6 text-muted">Перерыв на обед: два интервала в одном дне. Ночная смена: 18:00–02:00. Круглые сутки: 00:00–00:00. Чтобы убрать отдельные слоты, откройте настройку каждого дня.</p>
           <WeekEditor days={days} errors={errors} renderDetails={daySlots} onChange={editDays} />
         </div>
       </fieldset>

@@ -16,7 +16,7 @@ export default async function BookingsPage() {
     <>
       <SiteHeader loggedIn={Boolean(user)} />
       <main id="main" className="min-h-[70vh] bg-canvas py-8 text-ink sm:py-10">
-        <div className="mx-auto w-[calc(100%-2rem)] max-w-[1100px] sm:w-[calc(100%-3rem)]"><MyBookingsApp /></div>
+        <div className="mx-auto w-[calc(100%-2rem)] max-w-[1312px] sm:w-[calc(100%-3rem)]"><MyBookingsApp /></div>
       </main>
       <SiteFooter loggedIn={Boolean(user)} />
     </>

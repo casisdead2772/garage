@@ -45,7 +45,12 @@ func (h *Handler) Register(e *echo.Echo, requireAuth echo.MiddlewareFunc) {
 
 	point := e.Group("/api/v1/service/points/:point_id", requireAuth)
 	point.GET("/bookings", h.ListPointBookings)
+	point.POST("/bookings", h.CreatePointBooking)
 	point.POST("/bookings/:id/cancel", h.CancelPointBooking)
+	point.POST("/bookings/:id/complete", h.closePointVisit(BookedByBooking, "completed"))
+	point.POST("/bookings/:id/no-show", h.closePointVisit(BookedByBooking, "no_show"))
+	point.POST("/booking-requests/:id/complete", h.closePointVisit(BookedByRequest, "completed"))
+	point.POST("/booking-requests/:id/no-show", h.closePointVisit(BookedByRequest, "no_show"))
 	point.GET("/booking-requests", h.ListPointRequests)
 	point.POST("/booking-requests/:id/confirm", h.ConfirmRequest)
 	point.POST("/booking-requests/:id/reject", h.RejectRequest)

@@ -17,6 +17,7 @@ import { pointPath, pointsKey, useCabinetRequest } from "@/features/cabinet/api"
 import { CabinetPage } from "@/features/cabinet/cabinet-page";
 import { errorText } from "@/lib/api-client";
 import { MEMBERSHIP_ROLE_LABELS, serviceDisplayName, type ServiceInvitation, type ServiceMember, type ServiceProfilePoint } from "@/lib/service-cabinet";
+import { fullPhone } from "@/lib/phone";
 
 type Access = { members: ServiceMember[]; invitations: ServiceInvitation[] };
 
@@ -62,7 +63,7 @@ function OwnerAccess({ point }: { point: ServiceProfilePoint }) {
   const invite = useMutation({
     mutationFn: () => request<ServiceInvitation & { message_sent: boolean }>(`${base}/invitations`, {
       method: "POST",
-      body: { phone: phone.trim(), role },
+      body: { phone: fullPhone(phone), role },
       messages: { 400: `Введите номер в международном формате, например ${appConfig.regional.phoneExample}`, 409: "У этого человека уже есть доступ или приглашение", 429: "Слишком много приглашений. Попробуйте завтра" },
     }),
     onSuccess: async () => {

@@ -26,9 +26,8 @@ export function DayBooking({ point }: { point: ServiceProfilePoint }) {
     gcTime: 0,
   });
   return (
-    <section className="mt-6" id="day-booking">
-      <h3 className="text-lg font-bold tracking-[-0.02em]">На день</h3>
-      <p className="mt-1 text-sm leading-6 text-muted">Клиент выбирает день и привозит машину утром, час не нужен. Подходит для ремонта, когда заранее неизвестно, сколько он займёт.</p>
+    <section className="mt-5" id="day-booking">
+      <p className=" text-sm leading-6 text-muted">Клиент выбирает день и привозит машину утром, час не нужен. Подходит для ремонта, когда заранее неизвестно, сколько он займёт.</p>
       {query.isPending && <div className="mt-4" role="status" aria-label="Загружаем запись на день"><Skeleton className="h-40" /></div>}
       {query.isError && (
         <Alert className="mt-4" title="Не удалось загрузить запись на день" action={<Button size="sm" variant="secondary" className="min-h-11" loading={query.isFetching} onClick={() => void query.refetch()}>Повторить</Button>}>

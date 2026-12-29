@@ -82,16 +82,25 @@ CREATE TABLE telegram_connections (
     UNIQUE (auto_service_point_id, chat_id)
 );
 
+-- The chat where a driver gets messages about their own visits and cars.
+CREATE TABLE personal_telegram_connections (
+    user_id uuid PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    chat_id bigint NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX personal_telegram_connections_chat_idx ON personal_telegram_connections (chat_id);
 CREATE INDEX telegram_connections_chat_idx ON telegram_connections (chat_id);
 
 CREATE TABLE telegram_link_tokens (
     token_hash bytea PRIMARY KEY,
-    auto_service_point_id uuid NOT NULL REFERENCES auto_service_points(id) ON DELETE CASCADE,
+    -- Empty for the personal chat of a driver.
+    auto_service_point_id uuid REFERENCES auto_service_points(id) ON DELETE CASCADE,
     user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     expires_at timestamptz NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now(),
     -- A new link replaces the previous one.
-    UNIQUE (auto_service_point_id, user_id)
+    UNIQUE NULLS NOT DISTINCT (auto_service_point_id, user_id)
 );
 
 COMMIT;

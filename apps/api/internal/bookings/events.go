@@ -25,6 +25,10 @@ func recordBooking(ctx context.Context, tx pgx.Tx, eventType string, author Auth
 	if err := AddHistory(ctx, tx, BookedByBooking, after.ID, after.Version, author, entry); err != nil {
 		return err
 	}
+	// Nobody waits for a message about a visit that the service added itself.
+	if after.ClientID == "" {
+		return nil
+	}
 	return outbox.AddVisit(ctx, tx, eventType, outbox.Visit{
 		Record: outbox.AggregateBooking, RecordID: after.ID, PointID: after.AutoServicePointID,
 		ClientID: after.ClientID, Version: after.Version, ByClient: author.Side == SideClient,

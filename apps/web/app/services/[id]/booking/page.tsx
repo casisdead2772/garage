@@ -24,7 +24,7 @@ export default async function BookingPage({ params, searchParams }: PageProps<"/
     <>
       <SiteHeader loggedIn={Boolean(user)} />
       <main id="main" className="min-h-[70vh] bg-canvas py-6 text-ink sm:py-8 lg:py-10">
-        <div className="mx-auto w-[calc(100%-2rem)] max-w-[1100px] sm:w-[calc(100%-3rem)]">
+        <div className="mx-auto w-[calc(100%-2rem)] max-w-[1312px] sm:w-[calc(100%-3rem)]">
           <nav className="flex min-w-0 items-center gap-2 text-sm text-muted" aria-label="Хлебные крошки">
             <Link className="font-medium text-muted transition-colors hover:text-brand" href="/">Каталог</Link>
             <span aria-hidden="true">/</span>
@@ -32,9 +32,8 @@ export default async function BookingPage({ params, searchParams }: PageProps<"/
             <span aria-hidden="true">/</span>
             <span aria-current="page">Запись</span>
           </nav>
-          <header className="mt-7">
-            <p className="text-sm font-semibold text-brand">Онлайн-запись</p>
-            <h1 className="mt-2 text-3xl font-extrabold leading-tight tracking-[-0.04em] sm:text-4xl">{displayName(point)}</h1>
+          <header className="mt-4">
+            <h1 className="text-3xl font-extrabold leading-tight tracking-[-0.04em] sm:text-4xl">{displayName(point)}</h1>
             <p className="mt-3 text-sm leading-6 text-muted sm:text-base">
               {formatAddress(point.address, point.city) || "Адрес не указан"}
             </p>
@@ -44,6 +43,8 @@ export default async function BookingPage({ params, searchParams }: PageProps<"/
             contact={user && { name: user.display_name, phone: user.phone }}
             initialServiceId={single(query.service_id)}
             initialVehicleId={single(query.vehicle_id)}
+            initialStartsAt={single(query.starts_at)}
+            initialDate={single(query.date)}
           />
         </div>
       </main>

@@ -99,8 +99,8 @@ func (h *Handler) CreatePoint(c echo.Context) error {
 // CreateOwnedPoint publishes a new card and makes its creator the owner.
 //
 // TODO: Before public launch confirm the phone of a new card with a code, limit
-// the number of services per account and add a moderation queue (PLAN.md,
-// section 4). Until then such cards stay "unverified".
+// the number of services per account and add a moderation queue (see
+// PLAN.md). Until then such cards stay "unverified".
 func (s *Service) CreateOwnedPoint(
 	ctx context.Context,
 	userID string,

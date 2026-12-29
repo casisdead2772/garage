@@ -43,7 +43,8 @@ export function SlotPanel({ query, timeZone, slot, error, disabled, emptyDescrip
   const [chosenDay, setChosenDay] = useState("");
   const loaded = query.data !== undefined;
   const days = groupSlotsByDay(query.data?.pages ?? [], timeZone, query.hasNextPage);
-  const day = days.find((item) => item.key === chosenDay) ?? days[0];
+  const day = days.find((item) => item.key === chosenDay)
+    ?? days.find((item) => item.slots.some((candidate) => candidate.starts_at === slot?.starts_at)) ?? days[0];
   const pickerDisabled = disabled || query.isFetching;
 
   return (

@@ -28,6 +28,8 @@ type Vehicle struct {
 	UpdatedAt         time.Time `json:"updated_at"`
 	MakeTagID         *string   `json:"make_tag_id"`
 	VIN               string    `json:"vin"`
+	// OverdueCount counts works and documents whose time has come.
+	OverdueCount int `json:"overdue_count"`
 }
 
 type VehicleDetail struct {

@@ -10,11 +10,15 @@ import (
 	"pasat/apps/api/internal/openinghours"
 )
 
+const maxPosts = 20
+
 type LocalBookingSchedule struct {
 	BookingResourceID   string `json:"booking_resource_id"`
 	ResourceName        string `json:"resource_name"`
 	TimeZone            string `json:"time_zone"`
 	SlotDurationMinutes int    `json:"slot_duration_minutes"`
+	// Posts is how many cars can be served at the same time.
+	Posts int `json:"posts"`
 	// IsEnabled is false until the service saves its booking hours, and after it
 	// switched them off. Then clients see no free time; Rules keep the saved hours.
 	IsEnabled bool `json:"is_enabled"`
@@ -27,10 +31,12 @@ type LocalBookingSchedule struct {
 // one closed rule or several open ones, closes_at 00:00 is the end of the day,
 // and an interval past midnight is saved as two.
 type localBookingScheduleInput struct {
-	BookingResourceID   string              `json:"booking_resource_id"`
-	TimeZone            string              `json:"time_zone"`
-	SlotDurationMinutes int                 `json:"slot_duration_minutes"`
-	Rules               []openinghours.Rule `json:"rules"`
+	BookingResourceID   string `json:"booking_resource_id"`
+	TimeZone            string `json:"time_zone"`
+	SlotDurationMinutes int    `json:"slot_duration_minutes"`
+	// Posts keeps the current number when it is absent.
+	Posts int                 `json:"posts"`
+	Rules []openinghours.Rule `json:"rules"`
 }
 
 func (input *localBookingScheduleInput) normalize() error {
@@ -48,6 +54,9 @@ func (input *localBookingScheduleInput) normalize() error {
 	}
 	if input.SlotDurationMinutes < 5 || input.SlotDurationMinutes > 240 {
 		return badRequest("slot_duration_minutes must be between 5 and 240")
+	}
+	if input.Posts < 0 || input.Posts > maxPosts {
+		return badRequest("posts must be between 1 and 20")
 	}
 	rules, err := openinghours.NormalizeWeek(input.Rules)
 	switch {
@@ -73,7 +82,7 @@ func (p pointAvailability) schedule() (LocalBookingSchedule, error) {
 	main := p.resources[0]
 	result := LocalBookingSchedule{
 		BookingResourceID: main.id, ResourceName: mainLocalBookingResourceName,
-		TimeZone: p.scheduleZone, SlotDurationMinutes: p.slotMinutes,
+		TimeZone: p.scheduleZone, SlotDurationMinutes: p.slotMinutes, Posts: len(p.resources),
 		IsEnabled: p.timeEnabled && len(main.windows) > 0, OnlineBooking: p.onlineBooking,
 		Rules: make([]openinghours.Rule, 0, 7),
 	}

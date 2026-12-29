@@ -5,12 +5,6 @@ export type BookingMode = "day" | "slots" | "request";
 export type BookingField = "service" | "day" | "slot" | "startsAt" | "name" | "phone" | "comment";
 export type BookingErrors = Partial<Record<BookingField, string>>;
 
-/** Same rule as the API: E.164 after removing usual separators, 00 is accepted instead of +. */
-export function isValidPhone(raw: string): boolean {
-  const phone = raw.trim().replace(/[ \-().]/g, "").replace(/^00/, "+");
-  return /^\+[1-9]\d{7,14}$/.test(phone);
-}
-
 /** The car without its plate: the plate is a separate field. */
 export function vehicleName(vehicle: GarageVehicle): string {
   return [vehicle.make, vehicle.model, vehicle.model_year]

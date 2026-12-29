@@ -9,11 +9,12 @@ type QualityWeights struct {
 	OpenNow      float64
 	Verified     float64
 	CompleteCard float64
+	Rotation     float64
 }
 
 // Total is the sum of all weights.
 func (w QualityWeights) Total() float64 {
-	return w.Distance + w.FreeTime + w.OpenNow + w.Verified + w.CompleteCard
+	return w.Distance + w.FreeTime + w.OpenNow + w.Verified + w.CompleteCard + w.Rotation
 }
 
 // maxQuality is below one, and the relevance is a whole number. So all signals together, however

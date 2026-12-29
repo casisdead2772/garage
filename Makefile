@@ -1,4 +1,4 @@
-.PHONY: setup up down logs ps import-catalog seed check check-importer check-android
+.PHONY: setup up down logs ps import-catalog seed seed-catalog check check-importer check-android
 
 setup:
 	@test -f .env || cp .env.example .env
@@ -30,6 +30,11 @@ seed:
 	cat apps/api/seeds/*.sql | $(SEED_PSQL)
 	docker compose exec -T api rebuild-search -config /etc/garage/config.yaml
 	$(SEED_PSQL) < apps/api/seeds/finish/report.sql
+
+# About 230 more services with busy calendars, to try search by hand. Run make seed first.
+seed-catalog:
+	cat apps/api/seeds/00_guard.sql apps/api/seeds/catalog/services.sql | $(SEED_PSQL)
+	docker compose exec -T api rebuild-search -config /etc/garage/config.yaml
 
 check-importer:
 	python3 -m unittest discover -s tools/importer/tests -v

@@ -73,3 +73,33 @@ export function cancelBooking({ auto_service_point_id: pointId, id, version }: B
 export function setReadyDay({ auto_service_point_id: pointId, id, version }: Booking, lastDay: string): Promise<Booking> {
   return apiRequest(`${pointPath(pointId)}/bookings/${encodeURIComponent(id)}/days`, { method: "POST", body: { last_day: lastDay, version } });
 }
+
+export type NewVisit = {
+  service_id: string;
+  /** Either a start time or a date for a visit by day. */
+  starts_at?: string;
+  date?: string;
+  duration_minutes: number;
+  customer_name: string;
+  customer_phone: string;
+  vehicle_description: string;
+  vehicle_plate: string;
+  comment: string;
+};
+
+/** A visit that the service adds itself, for example after a call. */
+export function createVisit(pointId: string, body: NewVisit): Promise<Booking> {
+  return apiRequest(`${pointPath(pointId)}/bookings`, {
+    method: "POST", body,
+    messages: { 409: "Это время уже занято. Выберите другое", 400: "Проверьте время, имя и телефон" },
+  });
+}
+
+export type VisitRef = { kind: "bookings" | "booking-requests"; id: string; version: number };
+
+export function closeVisit(pointId: string, { kind, id, version }: VisitRef, action: "complete" | "no-show"): Promise<unknown> {
+  return apiRequest(`${pointPath(pointId)}/${kind}/${encodeURIComponent(id)}/${action}`, {
+    method: "POST", body: { version },
+    messages: { 409: "Запись уже изменили в другом окне. Список обновлён" },
+  });
+}

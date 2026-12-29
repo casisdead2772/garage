@@ -82,7 +82,7 @@ func (d *Dispatcher) scheduleVisitReminders(ctx context.Context) error {
 	now := d.now()
 	// 26 hours cover a day before on both sides of a clock change.
 	items, err := d.store.visits(ctx, `
-		WHERE v.status = 'confirmed' AND v.starts_at > $1 AND v.starts_at < $1 + interval '26 hours'
+		WHERE v.status = 'confirmed' AND v.client_id IS NOT NULL AND v.starts_at > $1 AND v.starts_at < $1 + interval '26 hours'
 		ORDER BY v.starts_at
 	`, now)
 	if err != nil {
@@ -159,9 +159,14 @@ type dueReminder struct {
 	DueDate string `json:"due_date,omitempty"`
 	DueKm   *int   `json:"due_km,omitempty"`
 
-	UserID  string `json:"-"`
-	Title   string `json:"-"`
-	Vehicle string `json:"-"`
+	UserID    string `json:"-"`
+	Title     string `json:"-"`
+	Vehicle   string `json:"-"`
+	VehicleID string `json:"-"`
+	// Work is the dictionary name of the work, for a search. Empty for own titles.
+	Work string `json:"-"`
+	// Document is an expiring document instead of a work.
+	Document bool `json:"-"`
 }
 
 func (r dueReminder) key(stage string) string {
@@ -177,12 +182,33 @@ func (r dueReminder) key(stage string) string {
 func (d *Dispatcher) dueReminders(ctx context.Context, reminderID string) ([]dueReminder, error) {
 	rows, err := d.pool.Query(ctx, `
 		SELECT r.id::text, v.user_id::text, r.title, btrim(v.make || ' ' || v.model), v.current_odometer_km,
-			COALESCE(s.next_due_date::text, ''), s.next_due_odometer_km
+			COALESCE(s.next_due_date::text, ''), s.next_due_odometer_km, v.id::text, COALESCE(work.name_ru, ''), false
 		FROM garage_maintenance_reminders r
 		JOIN `+garage.ReminderSchedule+` s ON s.reminder_id = r.id
 		JOIN garage_vehicles v ON v.id = r.vehicle_id AND v.deleted_at IS NULL
 		JOIN users u ON u.id = v.user_id AND u.status = 'active'
+		LEFT JOIN tags work ON work.id = r.work_tag_id AND work.is_active
 		WHERE r.is_active AND r.deleted_at IS NULL AND ($1 = '' OR r.id = NULLIF($1, '')::uuid)
+		UNION ALL
+		SELECT doc.id::text, v.user_id::text, COALESCE(NULLIF(btrim(doc.title), ''), CASE doc.kind
+				WHEN 'insurance' THEN 'Страховка' WHEN 'inspection' THEN 'Техосмотр' ELSE 'Регистрация' END),
+			btrim(v.make || ' ' || v.model), NULL, doc.expires_on::text, NULL, v.id::text,
+			CASE doc.kind WHEN 'inspection' THEN 'Техосмотр' ELSE '' END, true
+		FROM garage_documents doc
+		JOIN garage_vehicles v ON v.id = doc.vehicle_id AND v.deleted_at IS NULL
+		JOIN users u ON u.id = v.user_id AND u.status = 'active'
+		WHERE doc.deleted_at IS NULL AND doc.expires_on IS NOT NULL AND ($1 = '' OR doc.id = NULLIF($1, '')::uuid)
+			-- A newer document of the same kind replaces this one.
+			AND NOT EXISTS (
+				SELECT 1 FROM garage_documents newer
+				WHERE newer.vehicle_id = doc.vehicle_id AND newer.kind = doc.kind AND newer.title = doc.title
+					AND newer.deleted_at IS NULL AND newer.expires_on > doc.expires_on
+			)
+			-- The driver already follows the inspection as a work.
+			AND NOT (doc.kind = 'inspection' AND EXISTS (
+				SELECT 1 FROM garage_maintenance_reminders own JOIN tags t ON t.id = own.work_tag_id
+				WHERE own.vehicle_id = doc.vehicle_id AND own.is_active AND own.deleted_at IS NULL AND t.slug = 'technical-inspection'
+			))
 	`, reminderID)
 	if err != nil {
 		return nil, fmt.Errorf("load maintenance reminders: %w", err)
@@ -193,7 +219,8 @@ func (d *Dispatcher) dueReminders(ctx context.Context, reminderID string) ([]due
 	for rows.Next() {
 		var item dueReminder
 		var odometer *int
-		if err := rows.Scan(&item.ID, &item.UserID, &item.Title, &item.Vehicle, &odometer, &item.DueDate, &item.DueKm); err != nil {
+		if err := rows.Scan(&item.ID, &item.UserID, &item.Title, &item.Vehicle, &odometer, &item.DueDate, &item.DueKm,
+			&item.VehicleID, &item.Work, &item.Document); err != nil {
 			return nil, fmt.Errorf("scan maintenance reminder: %w", err)
 		}
 		if item.Stage = maintenanceStage(item.DueDate, item.DueKm, odometer, today); item.Stage != "" {
@@ -260,10 +287,40 @@ func (d *Dispatcher) expandMaintenance(ctx context.Context, event outbox.Event) 
 	}
 	for _, item := range items {
 		if item.key(item.Stage) == event.Key {
-			return d.store.addNotification(ctx, item.UserID, "", outbox.MaintenanceDue, event.Key, maintenanceText(item))
+			if err := d.store.addNotification(ctx, item.UserID, "", outbox.MaintenanceDue, event.Key, maintenanceText(item)); err != nil {
+				return err
+			}
+			delivery := delivery{Kind: event.Type, Audience: audienceClient, UserID: item.UserID, Maintenance: event.Key, ReminderID: item.ID}
+			person, _, err := d.maintenanceNotice(ctx, delivery)
+			if err != nil {
+				return err
+			}
+			return d.enqueueNotice(ctx, event, person, delivery)
 		}
 	}
 	return outbox.Skip("the reminder has changed")
+}
+
+// maintenanceNotice is for Telegram only: a reminder months ahead is not worth an SMS.
+func (d *Dispatcher) maintenanceNotice(ctx context.Context, item delivery) (recipient, message, error) {
+	items, err := d.dueReminders(ctx, item.ReminderID)
+	if err != nil {
+		return recipient{}, message{}, err
+	}
+	for _, due := range items {
+		if due.key(due.Stage) != item.Maintenance {
+			continue
+		}
+		person, found, err := d.store.client(ctx, due.UserID)
+		if err != nil {
+			return recipient{}, message{}, err
+		}
+		if !found {
+			break
+		}
+		return recipient{Phone: person.Phone, ChatID: person.ChatID, Quiet: person.Quiet, Zone: d.options.Location}, maintenanceText(due), nil
+	}
+	return recipient{}, message{}, outbox.Skip("the reminder has changed")
 }
 
 func (d *Dispatcher) cleanUp(ctx context.Context) error {

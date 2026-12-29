@@ -2,17 +2,19 @@
 
 @theme {
   --font-sans: var(--font-onest), system-ui, -apple-system, "Segoe UI", sans-serif;
-  --color-brand: #c8202f;
-  --color-brand-dark: #a01522;
+  --color-brand: #1c52b0;
+  --color-brand-dark: #153f88;
   --color-brand-deep: #14233b;
-  --color-plate: #1d4ea0;
+  --color-plate: #1c52b0;
   --color-sky: #d9e7f5;
-  --color-brand-soft: #fdecee;
+  --color-brand-soft: #e8effb;
+  /* The red of the mascot: favourites and unread counters. Actions are blue, errors use danger. */
+  --color-mark: #c8202f;
   --color-canvas: #f4f6f9;
   --color-ink: #151b26;
-  --color-muted: #5a6575;
+  --color-muted: #556070;
   --color-line: #dfe4eb;
-  --color-field: #818ea2;
+  --color-field: #7b889c;
   --color-edge: #c3ccd8;
   --color-success: #18794e;
   --color-success-soft: #e9f5ef;

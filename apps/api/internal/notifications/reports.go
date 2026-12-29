@@ -84,7 +84,7 @@ func (d *Dispatcher) reportNotice(ctx context.Context, payload reportPayload) (s
 	if payload.Corrected {
 		title, hint = "Сервис исправил отчёт", "Проверьте изменения и обновите запись в гараже."
 	}
-	return userID, recipient{Phone: account.Phone, SMS: account.SMSChanges, Quiet: account.Quiet, Zone: zone}, message{
+	return userID, recipient{Phone: account.Phone, ChatID: account.ChatID, SMS: account.SMSChanges, Quiet: account.Quiet, Zone: zone}, message{
 		Title: title, Body: lines(cut(name, 80), cut(vehicle, 80), hint),
 		Short: cut(name, 30) + ": " + map[bool]string{false: "отчёт о работе готов", true: "отчёт исправлен"}[payload.Corrected],
 		Path:  "/bookings/reports/" + payload.ReportID,

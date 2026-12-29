@@ -10,7 +10,6 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { BookingTimeText } from "@/features/booking/booking-time-text";
 import { DateTile } from "@/features/booking/date-tile";
 import { VisitHistory } from "@/features/booking/visit-history";
-import { ReportButton } from "@/features/reports/report-button";
 import { formatInterval, formatTimeZone } from "@/lib/booking-time";
 import { bookingStatus, isOpenRequest, type BookingRequest } from "@/lib/bookings";
 import { actionErrorText, isConflict } from "./action-error";
@@ -18,11 +17,12 @@ import { fetchChanges, sendRequestAction, serviceBookingKeys, type RequestAction
 import { CustomerDetails } from "./customer-details";
 import { ProposeDialog } from "./propose-dialog";
 import { ReasonDialog } from "./reason-dialog";
+import { VisitActions } from "./visit-actions";
 
 const SUCCESS_TEXT: Record<RequestAction["action"], string> = {
   confirm: "Заявка подтверждена. Она теперь в «Записях»",
   reject: "Заявка отклонена",
-  cancel: "Заявка отменена",
+  cancel: "Запись отменена",
   "propose-time": "Предложение отправлено",
 };
 
@@ -105,9 +105,9 @@ export function RequestCard({ request, pointId, timeZone, now }: {
           <Button size="sm" className="min-h-11" variant="ghost" disabled={mutation.isPending} onClick={() => openDialog("reject")}>Отклонить</Button>
         </div>
       )}
-      <ReportButton className="mr-2 mt-4" pointId={pointId} visit={{ booking_request_id: request.id }} status={request.status} startsAt={request.agreed_starts_at} timeZone={timeZone} now={now} />
-      {(isOpen || isAgreedAhead) && (
-        <Button size="sm" className="mt-2 min-h-11" variant="ghost" disabled={mutation.isPending} onClick={() => openDialog("cancel")}>{isAgreedAhead ? "Отменить запись" : "Отменить заявку"}</Button>
+      <VisitActions className="mt-4" pointId={pointId} visit={{ kind: "booking-requests", id: request.id, version: request.version }} status={request.status} startsAt={request.agreed_starts_at} timeZone={timeZone} now={now} />
+      {isAgreedAhead && (
+        <Button size="sm" className="mt-2 min-h-11" variant="ghost" disabled={mutation.isPending} onClick={() => openDialog("cancel")}>Отменить запись</Button>
       )}
 
       <ProposeDialog
@@ -128,9 +128,9 @@ export function RequestCard({ request, pointId, timeZone, now }: {
       <ReasonDialog
         {...dialogProps}
         open={dialog === "cancel"}
-        title={isAgreedAhead ? "Отменить запись?" : "Отменить заявку?"}
-        description="Используйте, если клиент отказался или визит не состоится. Вернуть заявку нельзя."
-        submitLabel={isAgreedAhead ? "Отменить запись" : "Отменить заявку"}
+        title="Отменить запись?"
+        description="Используйте, если клиент отказался или визит не состоится. Вернуть запись нельзя."
+        submitLabel="Отменить запись"
         onSubmit={(reason) => mutation.mutate({ action: "cancel", body: { decision_comment: reason } })}
       />
     </article>

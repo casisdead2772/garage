@@ -13,6 +13,8 @@ Gaps of the prototype, updated on 2026-12-29. Planned features are in `PLAN.md`.
 ## Known defects
 
 - A user who turned important SMS off and has no Telegram sees the decision on an appeal only on the site.
+- Near a chosen place a service with sooner free time may still stand above a closer one; sorting by distance fixes the order.
+- A link to a work report cannot be revoked; it expires after 90 days.
 - Search ranks by free time only within one page: a service free today does not move up from a later page.
 - Session refresh is shared in process memory, so web and admin work only as a single replica.
 
@@ -20,10 +22,12 @@ Gaps of the prototype, updated on 2026-12-29. Planned features are in `PLAN.md`.
 
 - In a browser after the redesign: claiming a card by a phone code, the owner's answer to an appeal, approval and refusal by an administrator, two people editing one card, a night shift, access management by a manager and an employee.
 - In a browser at all: the booking step of the setup checklist, confirmed requests in the "Записи" tab, the "Оставить заявку" button.
-- Work reports: correcting a sent report, a report without a booking, a customer without an account.
+- Work reports: correcting a sent report, a report without a booking.
 - Day booking: moving a booking to another day.
 - Garage: attaching files, restoring deleted records, revoking a history link, saving the fuel, document and mileage forms.
-- Notification settings: how the page looks while Telegram is being connected and after it is connected.
+- Notification settings: how the page looks while Telegram is being connected and after it is connected, for a service and for a driver.
+- Several posts: changing their number in a browser. The API is covered by tests.
+- The Yandex map: there is no key, so only OpenStreetMap was checked.
 - Real SMS and Telegram delivery; only a local fake server was used.
 
 ## Demo data

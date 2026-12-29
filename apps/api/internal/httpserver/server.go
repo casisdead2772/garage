@@ -88,7 +88,10 @@ func New(cfg *config.Config, logger *slog.Logger, pool *pgxpool.Pool) *echo.Echo
 	catalog.NewHandler(pool).Register(e)
 	tagDictionary := dictionary.New(pool)
 	tagDictionary.Register(e, requireAuth)
-	search.NewHandler(search.NewService(searchpostgres.NewStore(pool), tagDictionary).WithFreeTime(freeTime(pool)), search.Weights{
+	search.NewHandler(search.NewService(searchpostgres.NewStore(pool), tagDictionary).WithFreeTime(freeTime(pool)).WithFreeOnDay(
+		func(ctx context.Context, pointIDs []string, minutes int, day string) ([]string, error) {
+			return bookings.FreeOnDay(ctx, pool, pointIDs, minutes, day)
+		}), search.Weights{
 		Name:        cfg.SearchWeights.Name,
 		VehicleMake: cfg.SearchWeights.VehicleMake,
 		Work:        cfg.SearchWeights.Work,

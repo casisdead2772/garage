@@ -21,7 +21,14 @@ const vehicleSelect = `
 			COALESCE((SELECT sum(e.cost_minor) FROM garage_maintenance_entries e WHERE e.vehicle_id = v.id AND e.deleted_at IS NULL), 0) +
 			COALESCE((SELECT sum(f.cost_minor) FROM garage_fuel_entries f WHERE f.vehicle_id = v.id AND f.deleted_at IS NULL), 0)
 		)::bigint,
-		v.created_at, v.updated_at, v.make_tag_id::text, v.vin
+		v.created_at, v.updated_at, v.make_tag_id::text, v.vin,
+		(
+			(SELECT count(*) FROM garage_maintenance_reminders r JOIN ` + ReminderSchedule + ` s ON s.reminder_id = r.id
+				WHERE r.vehicle_id = v.id AND r.is_active AND r.deleted_at IS NULL
+					AND (s.next_due_date < current_date OR s.next_due_odometer_km < v.current_odometer_km)) +
+			(SELECT count(*) FROM garage_documents doc
+				WHERE doc.vehicle_id = v.id AND doc.deleted_at IS NULL AND doc.expires_on < current_date)
+		)::int
 	FROM garage_vehicles v
 `
 
@@ -92,7 +99,7 @@ func scanVehicle(row pgx.Row, currency string) (Vehicle, error) {
 	err := row.Scan(
 		&vehicle.ID, &vehicle.Make, &vehicle.Model, &vehicle.ModelYear, &vehicle.LicensePlate,
 		&vehicle.CurrentOdometerKm, &vehicle.Notes, &vehicle.EntriesCount, &vehicle.TotalCostMinor,
-		&vehicle.CreatedAt, &vehicle.UpdatedAt, &vehicle.MakeTagID, &vehicle.VIN,
+		&vehicle.CreatedAt, &vehicle.UpdatedAt, &vehicle.MakeTagID, &vehicle.VIN, &vehicle.OverdueCount,
 	)
 	vehicle.Currency = currency
 	return vehicle, err

@@ -22,6 +22,7 @@ import { deletePhoto, deleteReport, fetchReport, recognizePhoto, reportKeys, sav
 import { applyRecognition, draftLineTotal, newLine, toDraft, toInput, type Draft, type Line } from "./draft";
 import { LineEditor } from "./line-editor";
 import { PhotoList } from "./photo-list";
+import { ShareReport } from "./share-report";
 
 const MAX_PHOTOS = 10;
 const MAX_LINES = 40;
@@ -63,9 +64,10 @@ function Editor({ report, pointId }: { report: ServiceReport; pointId: string })
   const send = useMutation({
     mutationFn: () => sendReport(pointId, report.id, toInput(draft, report.version)),
     onSuccess: (sent) => {
-      toast.success(isSent ? "Исправленный отчёт отправлен" : "Отчёт отправлен клиенту");
+      toast.success(isSent ? "Исправленный отчёт сохранён" : "Отчёт готов");
+      // The page stays open: the link for the customer is offered on it.
       queryClient.setQueryData(key, sent);
-      router.push(cabinetUrl("/cabinet/reports", pointId));
+      window.scrollTo({ top: 0 });
     },
   });
   const remove = useMutation({
@@ -109,19 +111,20 @@ function Editor({ report, pointId }: { report: ServiceReport; pointId: string })
       <SectionHeader
         as="h1"
         title={reportTitle(report)}
-        description={isSent ? "Клиент уже получил отчёт. Если отправить исправленный, он придёт ему ещё раз." : "Проверьте работы, укажите цену и пробег и отправьте отчёт клиенту."}
+        description={isSent ? report.customer_phone ? "Отчёт отправлен на номер клиента. Если отправить исправленный, он придёт ещё раз." : "Телефона клиента нет, поэтому отправьте ему ссылку. Исправления появятся по той же ссылке." : "Проверьте работы, укажите цену и пробег и отправьте отчёт клиенту."}
         action={<Badge tone={isSent ? "success" : "neutral"}>{isSent ? "Отправлен" : "Черновик"}</Badge>}
       />
+      {isSent && <ShareReport pointId={pointId} report={report} />}
       <Card>
         {isWalkIn ? (
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Имя клиента"><Input value={draft.customerName} onChange={(event) => change({ customerName: event.target.value })} required maxLength={200} disabled={isBusy} /></Field>
-            <Field label="Телефон клиента"><Input type="tel" value={draft.customerPhone} onChange={(event) => change({ customerPhone: event.target.value })} required maxLength={32} disabled={isBusy} /></Field>
+            <Field label="Телефон клиента" hint="Без телефона отправьте отчёт ссылкой"><Input type="tel" value={draft.customerPhone} onChange={(event) => change({ customerPhone: event.target.value })} maxLength={32} disabled={isBusy} /></Field>
             <Field label="Автомобиль"><Input value={draft.vehicle} onChange={(event) => change({ vehicle: event.target.value })} maxLength={500} disabled={isBusy} /></Field>
             <Field label="Номер автомобиля"><Input value={draft.plate} onChange={(event) => change({ plate: event.target.value })} maxLength={32} disabled={isBusy} /></Field>
           </div>
         ) : (
-          <p className="break-words leading-7"><strong>{report.customer_name}</strong>, {report.customer_phone}<span className="block text-sm text-muted">{[report.vehicle_description, report.vehicle_plate].filter(Boolean).join(", ") || "Автомобиль не указан"}</span></p>
+          <p className="break-words leading-7"><strong>{report.customer_name}</strong>{report.customer_phone && `, ${report.customer_phone}`}<span className="block text-sm text-muted">{[report.vehicle_description, report.vehicle_plate].filter(Boolean).join(", ") || "Автомобиль не указан"}</span></p>
         )}
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
           <Field
@@ -172,7 +175,7 @@ function Editor({ report, pointId }: { report: ServiceReport; pointId: string })
 
       {error && <Alert>{typeof error === "string" ? error : errorText(error)}</Alert>}
       <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-        <Button size="lg" type="submit" loading={send.isPending} disabled={isBusy}>{isSent ? "Отправить исправленный" : "Отправить клиенту"}</Button>
+        <Button size="lg" type="submit" loading={send.isPending} disabled={isBusy}>{isSent ? "Отправить исправленный" : draft.customerPhone.trim() ? "Отправить клиенту" : "Завершить отчёт"}</Button>
         {!isSent && (
           <>
             <Button size="lg" variant="secondary" loading={save.isPending} disabled={isBusy || !isDirty} onClick={() => { setProblem(""); send.reset(); save.mutate(); }}>Сохранить черновик</Button>

@@ -49,6 +49,8 @@ func (d *Dispatcher) notice(ctx context.Context, item delivery) (recipient, mess
 	case item.Report != nil:
 		_, person, text, err := d.reportNotice(ctx, *item.Report)
 		return person, text, err
+	case item.Maintenance != "":
+		return d.maintenanceNotice(ctx, item)
 	default:
 		return recipient{}, message{}, outbox.Permanent(errors.New("delivery without a subject"))
 	}

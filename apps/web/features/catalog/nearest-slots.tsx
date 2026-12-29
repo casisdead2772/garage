@@ -2,9 +2,12 @@
 
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { CalendarCheck } from "lucide-react";
+import Link from "next/link";
 import { appConfig } from "@/config/app";
 import { apiRequest } from "@/lib/api-client";
 import { formatTime, resolveTimeZone, zonedDateKey } from "@/lib/booking-time";
+import { cn } from "@/lib/cn";
+import { bookingPath } from "@/lib/service-offers";
 import type { CatalogItem, CatalogPage } from "./search-types";
 
 export type NearestSlot = {
@@ -58,13 +61,23 @@ function dayLabel(value: string, timeZone: string): string {
   return new Intl.DateTimeFormat(appConfig.regional.locale, { weekday: "short", day: "numeric", month: "long", timeZone }).format(new Date(value));
 }
 
-export function NearestSlotText({ slot }: { slot: NearestSlot }) {
+/** Leads to the booking page with this time already chosen. */
+export function NearestSlotText({ slot, pointId, choice, className }: {
+  slot: NearestSlot;
+  pointId: string;
+  choice: { serviceId?: string; vehicleId?: string };
+  className?: string;
+}) {
   const timeZone = resolveTimeZone(slot.time_zone, appConfig.regional.timeZone);
   const day = dayLabel(slot.starts_at, timeZone);
+  const start = slot.kind === "day" ? { date: zonedDateKey(slot.starts_at, timeZone) } : { startsAt: slot.starts_at };
   return (
-    <p className="mt-1 flex items-start gap-1.5 text-sm leading-6 text-ink">
-      <CalendarCheck className="mt-1 size-4 shrink-0 text-brand" aria-hidden="true" />
-      <span>{slot.kind === "day" ? `Ближайший день: ${day}` : `Ближайшее время: ${day}, ${formatTime(slot.starts_at, timeZone)}`}</span>
-    </p>
+    <Link
+      className={cn("relative z-10 mt-1 inline-flex min-h-9 items-center gap-1.5 text-sm font-semibold leading-5 text-brand underline-offset-4 hover:text-brand-dark hover:underline", className)}
+      href={bookingPath(pointId, { ...choice, ...start })}
+    >
+      <CalendarCheck className="size-4 shrink-0" aria-hidden="true" />
+      {slot.kind === "day" ? `Примут ${day}` : `Есть время ${day}, ${formatTime(slot.starts_at, timeZone)}`}
+    </Link>
   );
 }

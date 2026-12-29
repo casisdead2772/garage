@@ -27,7 +27,7 @@ type Store interface {
 	// Search returns a page and, when there are more results, the position of its last item.
 	Search(ctx context.Context, query Query, plan Plan, at time.Time) (Page, *Position, error)
 	// Bookable returns the best matches that take bookings for a time or a day. It ignores the cursor
-	// and FreeIDs.
+	// and the services already known to be free.
 	Bookable(ctx context.Context, query Query, plan Plan, at time.Time, limit int) ([]Candidate, error)
 	Count(ctx context.Context, query Query, plan Plan, at time.Time) (int, error)
 	SuggestServices(ctx context.Context, words []string, limit int) ([]ServiceSuggestion, error)
@@ -43,7 +43,8 @@ type Service struct {
 	store      Store
 	dictionary Dictionary
 	now        func() time.Time
-	freeTime   FreeTime // nil when unknown
+	freeTime   FreeTime  // nil when unknown
+	freeOnDay  FreeOnDay // nil when unknown
 
 	mu         sync.Mutex
 	vocabulary *vocabulary
@@ -171,7 +172,10 @@ func (s *Service) limitingFilter(ctx context.Context, query Query, plan Plan, at
 		clear     func(*Query)
 	}{
 		{"open_now", query.OpenNow, func(q *Query) { q.OpenNow = false }},
-		{"radius", query.Radius != nil, func(q *Query) { q.Radius = nil }},
+		{"free_on", query.FreeOn != "", func(q *Query) { q.FreeOn = "" }},
+		{"bookable", query.Bookable, func(q *Query) { q.Bookable = false }},
+		{"area", query.Area != nil, func(q *Query) { q.Area = nil }},
+		{"radius", query.Radius != nil, func(q *Query) { q.Radius, q.Sort = nil, "" }},
 		{"price_category", query.PriceCategory != "", func(q *Query) { q.PriceCategory = "" }},
 		{"category", len(query.Categories) > 0, func(q *Query) { q.Categories = nil }},
 		{"make", len(query.Makes) > 0, func(q *Query) { q.Makes = nil }},

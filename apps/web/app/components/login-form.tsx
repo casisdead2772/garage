@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
 import { appConfig } from "@/config/app";
 import { apiRequest, errorText } from "@/lib/api-client";
+import { fullPhone } from "@/lib/phone";
 
 // The API sends at most one code per phone in this interval.
 const RESEND_SECONDS = 30;
@@ -76,7 +77,7 @@ export default function LoginForm({ nextPath, onSuccess, initialPhone, compact =
     setError("");
     setNotice("");
     try {
-      const next = await requestChallenge(phone.replace(/[\s()-]/g, ""));
+      const next = await requestChallenge(fullPhone(phone));
       if (challenge?.challenge_id === next.challenge_id) {
         setNotice("Код уже отправлен. Введите последний полученный.");
       } else if (challenge) {

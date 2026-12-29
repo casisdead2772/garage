@@ -2,17 +2,19 @@
 
 @theme {
   --font-sans: var(--font-onest), system-ui, -apple-system, "Segoe UI", sans-serif;
-  --color-brand: #c8202f;
-  --color-brand-dark: #a01522;
+  --color-brand: #1c52b0;
+  --color-brand-dark: #153f88;
   --color-brand-deep: #14233b;
-  --color-plate: #1d4ea0;
+  --color-plate: #1c52b0;
   --color-sky: #d9e7f5;
-  --color-brand-soft: #fdecee;
+  --color-brand-soft: #e8effb;
+  /* The red of the mascot: favourites and unread counters. Actions are blue, errors use danger. */
+  --color-mark: #c8202f;
   --color-canvas: #f4f6f9;
   --color-ink: #151b26;
-  --color-muted: #5a6575;
+  --color-muted: #556070;
   --color-line: #dfe4eb;
-  --color-field: #818ea2;
+  --color-field: #7b889c;
   --color-edge: #c3ccd8;
   --color-success: #18794e;
   --color-success-soft: #e9f5ef;
@@ -142,6 +144,22 @@
 .leaflet-container .leaflet-control-attribution {
   font-size: 10px;
 }
+
+.map-price {
+  position: absolute;
+  translate: -50% -50%;
+  border: 1px solid var(--color-edge);
+  border-radius: 999px;
+  background: #fff;
+  padding: 4px 10px;
+  color: var(--color-ink);
+  font: 700 13px/1.4 var(--font-sans);
+  white-space: nowrap;
+  box-shadow: 0 1px 4px rgb(21 27 38 / 0.25);
+}
+
+.map-price[data-look="hovered"] { border-color: var(--color-brand); background: var(--color-brand); color: #fff; }
+.map-price[data-look="selected"] { border-color: var(--color-mark); background: var(--color-mark); color: #fff; }
 
 .leaflet-tooltip {
   border: 0;

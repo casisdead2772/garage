@@ -63,6 +63,9 @@ type delivery struct {
 
 	Invitation *invitationPayload `json:"invitation,omitempty"`
 	Report     *reportPayload     `json:"report,omitempty"`
+	// Maintenance is the key of the due state that is reported.
+	Maintenance string `json:"maintenance,omitempty"`
+	ReminderID  string `json:"reminder_id,omitempty"`
 }
 
 type Options struct {
@@ -154,10 +157,28 @@ func (d *Dispatcher) notifyClient(ctx context.Context, event outbox.Event, paylo
 		return err
 	}
 	person, found, err := d.store.client(ctx, payload.ClientID)
-	if err != nil || !found || !person.wantsSMS(event.Type) {
+	if err != nil || !found {
 		return err
 	}
-	return d.enqueue(ctx, event, deliverSMS, delivery{Kind: event.Type, Audience: audienceClient, UserID: payload.ClientID, Visit: &payload})
+	channel := person.channel(event.Type, d.options.Telegram != nil)
+	if channel == "" {
+		return nil
+	}
+	return d.enqueue(ctx, event, channel, delivery{Kind: event.Type, Audience: audienceClient, UserID: payload.ClientID, Visit: &payload})
+}
+
+// channel prefers Telegram, which the driver has connected on purpose.
+func (c client) channel(kind string, telegram bool) string {
+	switch {
+	case kind == outbox.BookingCreated || kind == outbox.RequestCreated:
+		return "" // they are looking at the result right now
+	case telegram && c.ChatID != nil:
+		return deliverTelegram
+	case c.wantsSMS(kind):
+		return deliverSMS
+	default:
+		return ""
+	}
 }
 
 func (c client) wantsSMS(kind string) bool {
@@ -335,8 +356,11 @@ func (d *Dispatcher) deliverTelegram(ctx context.Context, event outbox.Event) er
 	if err != nil {
 		return err
 	}
-	if item.Appeal != nil || item.Invitation != nil {
+	if item.Appeal != nil || item.Invitation != nil || item.Report != nil || item.Maintenance != "" {
 		return d.noticeTelegram(ctx, event, item)
+	}
+	if item.Visit != nil && item.Audience == audienceClient {
+		return d.clientTelegram(ctx, event, item)
 	}
 	pointID := ""
 	switch {
@@ -378,6 +402,24 @@ func (d *Dispatcher) deliverTelegram(ctx context.Context, event outbox.Event) er
 	return d.sendTelegram(ctx, event, item, *person.ChatID, text, rows, messaging.PurposeVisit)
 }
 
+func (d *Dispatcher) clientTelegram(ctx context.Context, event outbox.Event, item delivery) error {
+	person, found, err := d.store.client(ctx, item.UserID)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return outbox.Skip("the account is not active")
+	}
+	if person.ChatID == nil {
+		return d.withoutTelegram(ctx, event, item)
+	}
+	text, _, err := d.visitMessage(ctx, item, person.Quiet)
+	if err != nil {
+		return err
+	}
+	return d.sendTelegram(ctx, event, item, *person.ChatID, text, nil, messaging.PurposeVisit)
+}
+
 func (d *Dispatcher) sendTelegram(ctx context.Context, event outbox.Event, item delivery, chatID int64, text message, rows [][]messaging.Button, purpose messaging.Purpose) error {
 	full := lines(text.Title, text.Body)
 	link := d.options.PublicURL + text.Path
@@ -385,6 +427,11 @@ func (d *Dispatcher) sendTelegram(ctx context.Context, event outbox.Event, item 
 		label := "Открыть в кабинете"
 		if len(rows) > 0 {
 			label = "Другое время"
+		} else if item.Audience == audienceClient {
+			label = "Открыть на сайте"
+		}
+		if text.BookPath != "" {
+			rows = append(rows, []messaging.Button{{Text: "Записаться", URL: d.options.PublicURL + text.BookPath}})
 		}
 		rows = append(rows, []messaging.Button{{Text: label, URL: link}})
 	} else {

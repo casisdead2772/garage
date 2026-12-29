@@ -61,7 +61,7 @@ export function ModerationQueue<T>({ items, total, pending, emptyText, getKey, R
                 else cardsRef.current.delete(key);
               }}
               tabIndex={-1}
-              className="scroll-mt-20 rounded-2xl outline-none focus:ring-4 focus:ring-plate/25 lg:scroll-mt-6"
+              className="scroll-mt-20 rounded-2xl outline-none focus:ring-4 focus:ring-plate lg:scroll-mt-6"
             >
               <RequestCard item={item} onDecided={() => complete(key)} />
             </li>

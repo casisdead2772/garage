@@ -2,7 +2,9 @@ package bookings
 
 import (
 	"context"
+	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -50,6 +52,55 @@ func NearestSlots(ctx context.Context, db dbQuerier, pointIDs []string, minutes 
 		}
 	}
 	return items, nil
+}
+
+// FreeOnDay returns the services that have a free start time or a place on a day: "today",
+// "tomorrow" (both local for each service) or a date as YYYY-MM-DD. It only reads.
+func FreeOnDay(ctx context.Context, db dbQuerier, pointIDs []string, minutes int, day string) ([]string, error) {
+	points, err := loadAvailability(ctx, db, pointIDs)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now()
+	result := make([]string, 0, len(points))
+	for id, point := range points {
+		location, err := time.LoadLocation(point.timeZone)
+		if err != nil {
+			return nil, fmt.Errorf("load service time zone: %w", err)
+		}
+		start, err := startOfDay(day, now.In(location))
+		if err != nil {
+			return nil, err
+		}
+		if point.freeOn(now, start, minutes) {
+			result = append(result, id)
+		}
+	}
+	return result, nil
+}
+
+func startOfDay(day string, now time.Time) (time.Time, error) {
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	switch day {
+	case "today":
+		return today, nil
+	case "tomorrow":
+		return today.AddDate(0, 0, 1), nil
+	}
+	date, err := time.ParseInLocation(time.DateOnly, day, now.Location())
+	if err != nil {
+		return time.Time{}, fmt.Errorf("parse the requested day: %w", err)
+	}
+	return date, nil
+}
+
+func (p pointAvailability) freeOn(now, start time.Time, minutes int) bool {
+	end := start.AddDate(0, 0, 1)
+	if end.After(now) && len(p.freeSlots(slotSearch{now: now, from: start, to: &end, limit: 1, minutes: minutes})) > 0 {
+		return true
+	}
+	date := start.Format(time.DateOnly)
+	return slices.ContainsFunc(p.freeDays(now, ""), func(day Day) bool { return day.Date == date })
 }
 
 func (h *Handler) ListNearestSlots(c echo.Context) error {

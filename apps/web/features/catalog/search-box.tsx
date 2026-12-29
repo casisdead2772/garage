@@ -9,7 +9,7 @@ import { apiRequest } from "@/lib/api-client";
 import { CATEGORY_LABELS } from "@/lib/auto-service-points";
 import { cn } from "@/lib/cn";
 import { MAX_QUERY_LENGTH } from "./filters";
-import type { Suggestions } from "./search-types";
+import type { PopularWork, Suggestions } from "./search-types";
 
 const SUGGEST_DELAY_MS = 150;
 const MIN_LENGTH = 2;
@@ -49,8 +49,10 @@ function useDelayed(value: string): string {
  * Search text with suggestions. The search itself runs on submit or on a choice, not on every
  * keystroke: unfinished words would only flicker through the results.
  */
-export function SearchBox({ value, onValueChange, onSearch }: {
+export function SearchBox({ value, popularWorks, onValueChange, onSearch }: {
   value: string;
+  /** Suggested while the field is empty. */
+  popularWorks: PopularWork[];
   onValueChange: (value: string) => void;
   onSearch: (value: string) => void;
 }) {
@@ -69,7 +71,10 @@ export function SearchBox({ value, onValueChange, onSearch }: {
     placeholderData: keepPreviousData,
   });
 
-  const groups = data && value.trim().length >= MIN_LENGTH ? toGroups(data) : [];
+  const popular: Group[] = popularWorks.length > 0
+    ? [{ label: "Популярные работы", icon: Wrench, rows: popularWorks.map((work) => ({ key: `popular-${work.slug}`, label: work.name_ru, query: work.name_ru })) }]
+    : [];
+  const groups = !value.trim() ? popular : data && value.trim().length >= MIN_LENGTH ? toGroups(data) : [];
   const rows = groups.flatMap((group) => group.rows);
   const expanded = open && rows.length > 0;
   const activeIndex = rows.findIndex((row) => row.key === activeKey);
@@ -115,7 +120,7 @@ export function SearchBox({ value, onValueChange, onSearch }: {
   return (
     <Popover open={expanded} onOpenChange={(next) => { if (!next) close(); }}>
       <PopoverAnchor asChild>
-        <label ref={boxRef} className="col-span-2 flex min-h-12 min-w-0 items-center gap-2 rounded-xl px-2 sm:gap-3 sm:px-3 focus-within:ring-2 focus-within:ring-plate sm:col-span-1">
+        <label ref={boxRef} className="flex min-h-12 min-w-0 flex-1 items-center gap-2 rounded-xl px-2 sm:gap-3 sm:px-3 focus-within:ring-2 focus-within:ring-plate">
           <Search className="size-5 shrink-0 text-brand" aria-hidden="true" />
           <span className="sr-only">Работа, марка, название или адрес</span>
           <input
@@ -136,7 +141,8 @@ export function SearchBox({ value, onValueChange, onSearch }: {
             }}
             onKeyDown={onKeyDown}
             onBlur={close}
-            placeholder="Например, замена масла BMW"
+            onClick={() => setOpen(true)}
+            placeholder="Замена масла BMW"
             maxLength={MAX_QUERY_LENGTH}
           />
         </label>

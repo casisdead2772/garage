@@ -15,6 +15,8 @@ export type GarageVehicle = {
   updated_at: string;
   make_tag_id: string | null;
   vin: string;
+  /** Works and documents whose time has come. */
+  overdue_count: number;
 };
 
 export type GarageVehicleList = {

@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { appConfig } from "@/config/app";
 import { CATEGORY_LABELS, PRICE_CATEGORY_LABELS, type ServiceTag } from "@/lib/auto-service-points";
 import { FLAG_LABELS } from "./filter-panel";
+import { dayName } from "./day-select";
 import { toggleValue, type CatalogFilters, type FlagFilter } from "./filters";
 import { partLabel } from "./search-notes";
 import type { Interpretation } from "./search-types";
@@ -17,10 +18,10 @@ function activeFilters(filters: CatalogFilters, works: ServiceTag[], makes: Serv
   const result: ActiveFilter[] = [];
   if (filters.q && understood && understood.parts.length > 0) {
     for (const part of understood.parts) {
-      result.push({ key: `q-${part.type}-${part.text}`, label: partLabel(part), patch: { q: part.query_without } });
+      result.push({ key: `q-${part.type}-${part.text}`, label: part.type === "text" ? part.label : partLabel(part), patch: { q: part.query_without } });
     }
   } else if (filters.q) {
-    result.push({ key: "q", label: `«${filters.q}»`, patch: { q: "" } });
+    result.push({ key: "q", label: filters.q, patch: { q: "" } });
   }
   if (filters.car) result.push({ key: "car", label: `Сначала для ${filters.car}`, patch: { car: "" } });
   for (const category of filters.categories) {
@@ -30,6 +31,8 @@ function activeFilters(filters: CatalogFilters, works: ServiceTag[], makes: Serv
     const radius = (filters.geo.radiusMeters / 1000).toLocaleString(appConfig.regional.locale);
     result.push({ key: "geo", label: `До ${radius} км от точки`, patch: { geo: null } });
   }
+  if (filters.area) result.push({ key: "area", label: "Видимая часть карты", patch: { area: null } });
+  if (filters.freeOn) result.push({ key: "day", label: `Есть запись: ${dayName(filters.freeOn)}`, patch: { freeOn: "" } });
   for (const slug of filters.makes) {
     result.push({ key: `make-${slug}`, label: nameOf(makes, slug), patch: { makes: toggleValue(filters.makes, slug) } });
   }

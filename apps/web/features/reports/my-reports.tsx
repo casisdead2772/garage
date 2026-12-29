@@ -34,9 +34,11 @@ export function NewReports() {
   );
 }
 
-/** Shown on a finished visit when the service has sent its report. */
-export function VisitReportLink({ visitId }: { visitId: string }) {
-  const report = useMyReports().data?.items.find((item) => item.booking_id === visitId || item.booking_request_id === visitId);
-  if (!report) return null;
+/** Shown on a finished visit: the report of the service, or a way to write the visit down without it. */
+export function VisitReportLink({ visitId, recordHref }: { visitId: string; recordHref: string }) {
+  const reports = useMyReports().data;
+  const report = reports?.items.find((item) => item.booking_id === visitId || item.booking_request_id === visitId);
+  if (!reports) return null;
+  if (!report) return <Button asChild size="sm" className="min-h-11" variant="secondary"><Link href={recordHref}><FileText className="size-4" aria-hidden="true" />Записать в гараж</Link></Button>;
   return <Button asChild size="sm" className="min-h-11" variant={isInGarage(report) ? "secondary" : "primary"}><Link href={myReportUrl(report.id)}><FileText className="size-4" aria-hidden="true" />Отчёт о работе</Link></Button>;
 }

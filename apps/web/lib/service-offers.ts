@@ -47,11 +47,21 @@ export type ServiceOfferListResponse = {
 };
 
 /** The booking page preselects the offer and the garage car. */
-export function bookingPath(pointId: string, { serviceId, vehicleId }: { serviceId?: string; vehicleId?: string } = {}): string {
+export function bookingPath(pointId: string, { serviceId, vehicleId, startsAt, date }: { serviceId?: string; vehicleId?: string; startsAt?: string; date?: string } = {}): string {
   const params = new URLSearchParams();
   if (serviceId) params.set("service_id", serviceId);
   if (vehicleId) params.set("vehicle_id", vehicleId);
+  if (startsAt) params.set("starts_at", startsAt);
+  if (date) params.set("date", date);
   return `/services/${pointId}/booking${params.size > 0 ? `?${params}` : ""}`;
+}
+
+/** The service page keeps the work found in the catalog for its booking button. */
+export function servicePath(pointId: string, { serviceId, vehicleId }: { serviceId?: string; vehicleId?: string } = {}): string {
+  const params = new URLSearchParams();
+  if (serviceId) params.set("service_id", serviceId);
+  if (vehicleId) params.set("vehicle_id", vehicleId);
+  return `/services/${pointId}${params.size > 0 ? `?${params}` : ""}`;
 }
 
 export function formatMoney(minor: number, currency: string = appConfig.regional.currency): string {

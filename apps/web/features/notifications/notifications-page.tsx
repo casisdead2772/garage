@@ -11,6 +11,7 @@ import { appConfig } from "@/config/app";
 import { errorText } from "@/lib/api-client";
 import { cn } from "@/lib/cn";
 import { fetchNotifications, markRead, notificationKeys, type Notification } from "./api";
+import { PersonalTelegram } from "./personal-telegram";
 import { PersonalSettings } from "./personal-settings";
 
 const time = new Intl.DateTimeFormat(appConfig.regional.locale, { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
@@ -19,7 +20,7 @@ function Item({ item, onOpen }: { item: Notification; onOpen: () => void }) {
   const unread = item.read_at === null;
   const content = (
     <>
-      <span className={cn("mt-2 size-2.5 shrink-0 rounded-full", unread ? "bg-brand" : "border-2 border-edge")} aria-hidden="true" />
+      <span className={cn("mt-2 size-2.5 shrink-0 rounded-full", unread ? "bg-mark" : "border-2 border-edge")} aria-hidden="true" />
       <span className="min-w-0 flex-1">
         <span className={cn("block break-words text-ink", unread ? "font-bold" : "font-semibold")}>{item.title}{unread && <span className="sr-only"> (не прочитано)</span>}</span>
         {item.body && <span className="mt-1 block whitespace-pre-line break-words text-sm leading-6 text-muted">{item.body}</span>}
@@ -87,6 +88,7 @@ export function NotificationsPage() {
     <div className="grid min-w-0 gap-6">
       <SectionHeader as="h1" title="Уведомления" />
       <NotificationList />
+      <PersonalTelegram />
       <PersonalSettings />
     </div>
   );

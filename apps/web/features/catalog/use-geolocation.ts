@@ -14,7 +14,7 @@ export function useGeolocation(onLocated: (latitude: number, longitude: number) 
 
   const locate = useCallback(() => {
     if (!navigator.geolocation) {
-      setError("Браузер не умеет определять местоположение. Введите координаты в фильтрах.");
+      setError("Браузер не умеет определять местоположение. Напишите район или улицу в поиске.");
       return;
     }
     setLocating(true);
@@ -27,7 +27,7 @@ export function useGeolocation(onLocated: (latitude: number, longitude: number) 
       (reason) => {
         setLocating(false);
         setError(reason.code === reason.PERMISSION_DENIED
-          ? "Доступ к местоположению закрыт. Разрешите его в настройках браузера или введите координаты в фильтрах."
+          ? "Доступ к местоположению закрыт. Разрешите его в настройках браузера или напишите район в поиске."
           : "Не удалось определить местоположение. Попробуйте ещё раз.");
       },
       { enableHighAccuracy: false, timeout: 10_000, maximumAge: 60_000 },

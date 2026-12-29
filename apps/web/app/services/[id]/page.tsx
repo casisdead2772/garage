@@ -31,6 +31,7 @@ import {
 } from "@/lib/auto-service-points";
 import { weekdayAt } from "@/lib/opening-state";
 import { getAutoServicePoint, renderTime } from "@/lib/server-api";
+import { formatOfferPrice } from "@/lib/service-offers";
 import { servicePointImageUrl } from "@/lib/service-point-image";
 import { siteUrl } from "@/lib/site-url";
 
@@ -91,10 +92,14 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-export default async function ServicePointPage({ params }: PageProps<"/services/[id]">) {
+export default async function ServicePointPage({ params, searchParams }: PageProps<"/services/[id]">) {
   const { id } = await params;
   const [point, user] = await Promise.all([getAutoServicePoint(id), currentUser()]);
   if (!point) notFound();
+  // The work and the car chosen in the catalog go on to the booking page.
+  const { service_id: serviceId, vehicle_id: vehicleId } = await searchParams;
+  const offer = point.services?.find((item) => item.id === serviceId);
+  const choice = { serviceId: offer?.id, vehicleId: typeof vehicleId === "string" ? vehicleId : undefined };
 
   const now = renderTime();
   const name = displayName(point);
@@ -149,7 +154,8 @@ export default async function ServicePointPage({ params }: PageProps<"/services/
           <div className="mt-8 grid items-start gap-10 lg:grid-cols-[minmax(0,1fr)_380px] xl:gap-14">
             <aside className="min-w-0 lg:col-start-2 lg:row-start-1 lg:[@media(min-height:860px)]:sticky lg:[@media(min-height:860px)]:top-[97px]" aria-label="Запись и контакты">
               <Card>
-                {hasActions && <ServiceActions point={point} />}
+                {offer && <p className="mb-3 flex justify-between gap-4 text-sm leading-6"><span className="min-w-0 wrap-anywhere">{offer.name}</span><strong className="shrink-0 font-semibold">{formatOfferPrice(offer)}</strong></p>}
+                {hasActions && <ServiceActions point={point} choice={choice} />}
                 <p className={hasActions ? "mt-3 text-center text-sm leading-6 text-muted" : "text-sm leading-6 text-muted"}>{onlineBookingLabel(point)}</p>
                 <dl className="mt-5">
                   <Fact label="Адрес">
@@ -208,7 +214,7 @@ export default async function ServicePointPage({ params }: PageProps<"/services/
         {/* Sticky inside main, so it never covers the site footer. */}
         {hasActions && (
           <div className="sticky bottom-0 z-40 border-t border-line bg-white/95 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur-md sm:px-6 lg:hidden" role="group" aria-label="Быстрые действия">
-            <ServiceActions point={point} compact />
+            <ServiceActions point={point} choice={choice} compact />
           </div>
         )}
       </main>
