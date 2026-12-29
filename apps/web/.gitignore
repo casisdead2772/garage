@@ -23,6 +23,7 @@
 # misc
 .DS_Store
 *.pem
+/config/app.local.json
 
 # debug
 npm-debug.log*

@@ -1,4 +1,5 @@
 .env
+/apps/api/config.local.yaml
 /apps/api/private/*
 !/apps/api/private/.gitkeep
 /apps/api/uploads/*

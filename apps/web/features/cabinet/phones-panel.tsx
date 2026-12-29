@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { SectionHeader } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { Field, Input } from "@/components/ui/field";
+import { Field, Input, PhoneInput } from "@/components/ui/field";
 import { appConfig } from "@/config/app";
 import { errorText } from "@/lib/api-client";
 import { fullPhone } from "@/lib/phone";
@@ -71,7 +71,7 @@ export function PhonesPanel({ pointId, publicPhone }: { pointId: string; publicP
         ))}
       </ul>
       <form className="grid items-end gap-3 sm:grid-cols-[1fr_1fr_auto]" onSubmit={submit}>
-        <Field label="Номер"><Input type="tel" value={phone} onChange={(event) => setPhone(event.target.value)} placeholder={appConfig.regional.phoneExample} required /></Field>
+        <Field label="Номер"><PhoneInput value={phone} onChange={(event) => setPhone(event.target.value)} placeholder={appConfig.regional.phoneExample} required /></Field>
         <Field label="Подпись"><Input value={label} onChange={(event) => setLabel(event.target.value)} placeholder="Приёмка" maxLength={60} /></Field>
         <Button type="submit" variant="secondary" loading={change.isPending}>Добавить</Button>
       </form>

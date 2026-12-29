@@ -1,5 +1,7 @@
 import type { ComponentProps, ReactNode } from "react";
-import { cn } from "@/lib/cn";
+import { appConfig } from '@/config/app';
+import { cn } from '@/lib/cn';
+import { formatPhone } from '@/lib/phone';
 
 /** Look of every form control, including the select and date triggers. */
 export const controlClass =
@@ -24,7 +26,24 @@ export function Field({ label, hint, error, className, children }: {
 }
 
 export function Input({ className, ...props }: ComponentProps<"input">) {
-  return <input className={cn(controlClass, "min-h-12 py-3", className)} {...props} />;
+  return <input className={cn(controlClass, 'min-h-12 py-3', className)} {...props} />;
+}
+
+export function PhoneInput({ value, onChange, ...props }: ComponentProps<'input'>) {
+  return (
+    <Input
+      {...props}
+      type="tel"
+      inputMode="tel"
+      maxLength={appConfig.regional.phoneMask.length}
+      placeholder={props.placeholder ?? appConfig.regional.phoneExample}
+      value={typeof value === 'string' ? formatPhone(value) : value}
+      onChange={(event) => {
+        event.target.value = formatPhone(event.target.value);
+        onChange?.(event);
+      }}
+    />
+  );
 }
 
 export function Textarea({ className, ...props }: ComponentProps<"textarea">) {

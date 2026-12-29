@@ -7,7 +7,7 @@ import { useState, type FormEvent } from "react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import { Field, Input } from "@/components/ui/field";
+import { Field, Input, PhoneInput } from "@/components/ui/field";
 import { appConfig } from "@/config/app";
 import { errorText } from "@/lib/api-client";
 import { fullPhone } from "@/lib/phone";
@@ -38,7 +38,7 @@ export function WalkInReport({ pointId }: { pointId: string }) {
       <Button variant="secondary" onClick={() => { mutation.reset(); setOpen(true); }}><FilePlus2 className="size-4" aria-hidden="true" />Отчёт без записи</Button>
       <Dialog open={open} onOpenChange={(next) => { if (!mutation.isPending) setOpen(next); }} title="Отчёт без записи" description="Клиент увидит отчёт на сайте по номеру телефона или по ссылке от вас.">
         <form className="grid gap-4" onSubmit={submit}>
-          <Field label="Телефон клиента" hint="Необязательно: отчёт можно отправить ссылкой"><Input {...input("customer_phone")} type="tel" inputMode="tel" maxLength={32} placeholder={appConfig.regional.phoneExample} /></Field>
+          <Field label="Телефон клиента" hint="Необязательно: отчёт можно отправить ссылкой"><PhoneInput {...input("customer_phone")} placeholder={appConfig.regional.phoneExample} /></Field>
           <Field label="Имя клиента"><Input {...input("customer_name")} required maxLength={200} /></Field>
           <Field label="Автомобиль"><Input {...input("vehicle_description")} maxLength={500} placeholder="Skoda Octavia, 2018" /></Field>
           <Field label="Номер автомобиля"><Input {...input("vehicle_plate")} maxLength={32} /></Field>

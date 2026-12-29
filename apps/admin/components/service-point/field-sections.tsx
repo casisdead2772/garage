@@ -5,7 +5,7 @@ import type { ChangeEvent } from 'react';
 import { OpeningHoursEditor } from './opening-hours-editor';
 import { SectionForm, useSection, type EditorProps } from './section';
 import { Alert } from '@/components/ui/alert';
-import { Field, Input, Textarea } from '@/components/ui/field';
+import { Field, Input, PhoneInput, Textarea } from '@/components/ui/field';
 import { Select } from '@/components/ui/select';
 import { appConfig } from '@/config/app';
 import type { AdminPoint } from '@/lib/admin-point';
@@ -86,7 +86,7 @@ export function ContactsSection(editor: EditorProps) {
     <SectionForm form={section.form} title="Контакты и уровень цен">
       <div className="grid gap-5 sm:grid-cols-2">
         <Field label="Основной телефон" hint={`Виден всем. Например, ${appConfig.regional.phoneExample}`} error={section.errors.phone}>
-          <Input {...bind(section, 'phone')} type="tel" maxLength={64} />
+          <PhoneInput {...bind(section, 'phone')} />
         </Field>
         <Field label="Сайт" error={section.errors.website}><Input {...bind(section, 'website')} type="url" maxLength={2048} placeholder="https://" /></Field>
         <Field label="Ценовая категория">

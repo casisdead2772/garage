@@ -3,6 +3,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"net/url"
@@ -122,20 +123,32 @@ func defaultFileConfig() fileConfig {
 	return cfg
 }
 
+func decodeFile(path string, values *fileConfig) error {
+	file, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	decoder := yaml.NewDecoder(file)
+	decoder.KnownFields(true)
+	return decoder.Decode(values)
+}
+
+func localConfigPath(path string) string {
+	extension := filepath.Ext(path)
+	return strings.TrimSuffix(path, extension) + ".local" + extension
+}
+
 func Load(path string) (*Config, error) {
 	if strings.TrimSpace(path) == "" {
 		path = "config.yaml"
 	}
 	values := defaultFileConfig()
-	file, err := os.Open(path)
-	if err != nil {
-		return nil, fmt.Errorf("open config file: %w", err)
+	if err := decodeFile(path, &values); err != nil {
+		return nil, fmt.Errorf("load config file: %w", err)
 	}
-	defer file.Close()
-	decoder := yaml.NewDecoder(file)
-	decoder.KnownFields(true)
-	if err := decoder.Decode(&values); err != nil {
-		return nil, fmt.Errorf("decode config file: %w", err)
+	if err := decodeFile(localConfigPath(path), &values); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("load local config file: %w", err)
 	}
 
 	cfg := &Config{

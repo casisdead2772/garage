@@ -22,7 +22,8 @@ import-catalog: setup
 	python3 tools/importer/import_diagnostic_card.py
 
 # The environment of the API goes to the guard in seeds/00_guard.sql.
-SEED_PSQL = docker compose exec -T postgres sh -c 'PGOPTIONS="-c garage.environment=$(shell sed -n 's/^environment: *//p' apps/api/config.yaml)" \
+API_ENVIRONMENT = $(shell { sed -n 's/^environment: *//p' apps/api/config.yaml; if test -f apps/api/config.local.yaml; then sed -n 's/^environment: *//p' apps/api/config.local.yaml; fi; } | tail -1)
+SEED_PSQL = docker compose exec -T postgres sh -c 'PGOPTIONS="-c garage.environment=$(API_ENVIRONMENT)" \
 	psql -X -q -1 -v ON_ERROR_STOP=1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"'
 
 # Safe to run again: existing rows are not changed.

@@ -82,6 +82,34 @@ search:
 	}
 }
 
+func TestLoadLocalOverrides(t *testing.T) {
+	path := writeTestConfig(t, `
+environment: test
+regional:
+  currency: PLN
+  time_zone: Europe/Warsaw
+notifications:
+  public_url: http://localhost:3000
+`)
+	localPath := localConfigPath(path)
+	if err := os.WriteFile(localPath, []byte("server:\n  port: 9090\nregional:\n  currency: byn\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DATABASE_URL", "postgres://garage:test@localhost/garage")
+	t.Setenv("AUTH_TOKEN_SECRET", "config-test-secret-that-is-at-least-32-bytes")
+
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Port != 9090 || cfg.Currency != "BYN" {
+		t.Fatalf("local overrides were not applied: %#v", cfg)
+	}
+	if cfg.TimeZone != "Europe/Warsaw" || cfg.PublicURL != "http://localhost:3000" {
+		t.Fatalf("local overrides replaced unrelated settings: %#v", cfg)
+	}
+}
+
 func TestLoadRejectsInvalidRegionalSettings(t *testing.T) {
 	for name, contents := range map[string]string{
 		"currency":  "regional:\n  currency: PL\n",

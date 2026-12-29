@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Card, SectionHeader } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DatePicker } from "@/components/ui/date-picker";
-import { Field, Input, Textarea } from "@/components/ui/field";
+import { Field, Input, PhoneInput, Textarea } from "@/components/ui/field";
 import { Skeleton } from "@/components/ui/states";
 import { cabinetUrl } from "@/features/cabinet/cabinet-page";
 import { errorText } from "@/lib/api-client";
@@ -119,7 +119,7 @@ function Editor({ report, pointId }: { report: ServiceReport; pointId: string })
         {isWalkIn ? (
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Имя клиента"><Input value={draft.customerName} onChange={(event) => change({ customerName: event.target.value })} required maxLength={200} disabled={isBusy} /></Field>
-            <Field label="Телефон клиента" hint="Без телефона отправьте отчёт ссылкой"><Input type="tel" value={draft.customerPhone} onChange={(event) => change({ customerPhone: event.target.value })} maxLength={32} disabled={isBusy} /></Field>
+            <Field label="Телефон клиента" hint="Без телефона отправьте отчёт ссылкой"><PhoneInput value={draft.customerPhone} onChange={(event) => change({ customerPhone: event.target.value })} disabled={isBusy} /></Field>
             <Field label="Автомобиль"><Input value={draft.vehicle} onChange={(event) => change({ vehicle: event.target.value })} maxLength={500} disabled={isBusy} /></Field>
             <Field label="Номер автомобиля"><Input value={draft.plate} onChange={(event) => change({ plate: event.target.value })} maxLength={32} disabled={isBusy} /></Field>
           </div>

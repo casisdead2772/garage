@@ -7,7 +7,7 @@ import { RequestError } from '@/components/request-error';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
-import { Field, Input } from '@/components/ui/field';
+import { Field, Input, PhoneInput } from '@/components/ui/field';
 import { appConfig } from '@/config/app';
 import type { PointPhone } from '@/lib/admin-point';
 import { apiRequest } from '@/lib/api-client';
@@ -73,7 +73,7 @@ export function PhonesSection({ pointId, phones, onChange, onDirty }: {
           ))}
         </ul>
         <form className="grid items-end gap-3 sm:grid-cols-[1fr_1fr_auto]" onSubmit={add}>
-          <Field label="Ещё номер"><Input type="tel" value={phone} placeholder={appConfig.regional.phoneExample} required onChange={(event) => setPhone(event.target.value)} /></Field>
+          <Field label="Ещё номер"><PhoneInput value={phone} placeholder={appConfig.regional.phoneExample} required onChange={(event) => setPhone(event.target.value)} /></Field>
           <Field label="Подпись"><Input value={label} placeholder="Приёмка" maxLength={60} onChange={(event) => setLabel(event.target.value)} /></Field>
           <Button type="submit" variant="secondary" loading={busy}>Добавить</Button>
         </form>

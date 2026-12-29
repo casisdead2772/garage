@@ -8,7 +8,7 @@ import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { DatePicker, DateTimePicker } from "@/components/ui/date-picker";
 import { Dialog } from "@/components/ui/dialog";
-import { Field, Input } from "@/components/ui/field";
+import { Field, Input, PhoneInput } from "@/components/ui/field";
 import { Select } from "@/components/ui/select";
 import { ToggleChip } from "@/components/ui/toggle-chip";
 import { appConfig } from "@/config/app";
@@ -104,7 +104,7 @@ function NewVisitForm({ pointId, timeZone, onSaved }: { pointId: string; timeZon
         <>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Имя клиента"><Input {...input("customer_name")} maxLength={200} autoComplete="off" /></Field>
-            <Field label="Телефон" hint="Необязательно"><Input {...input("customer_phone")} type="tel" inputMode="tel" maxLength={32} autoComplete="off" placeholder={appConfig.regional.phoneExample} /></Field>
+            <Field label="Телефон" hint="Необязательно"><PhoneInput {...input("customer_phone")} autoComplete="off" placeholder={appConfig.regional.phoneExample} /></Field>
           </div>
           <Field label="Работа">
             <Select value={values.service_id} onValueChange={(service_id) => setValues((current) => ({ ...current, service_id }))} options={[{ value: "", label: OTHER_WORK_LABEL }, ...(services?.services ?? []).map((item) => ({ value: item.id, label: item.name }))]} />

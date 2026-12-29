@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, SectionHeader } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { Field, Input } from "@/components/ui/field";
+import { Field, PhoneInput } from "@/components/ui/field";
 import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/states";
 import { appConfig } from "@/config/app";
@@ -96,7 +96,7 @@ function OwnerAccess({ point }: { point: ServiceProfilePoint }) {
       <Card>
         <SectionHeader title="Пригласить" description={ROLE_HELP} />
         <form className="mt-5 grid items-end gap-3 sm:grid-cols-[1fr_1fr_auto]" onSubmit={submit}>
-          <Field label="Номер телефона"><Input type="tel" value={phone} onChange={(event) => setPhone(event.target.value)} required /></Field>
+          <Field label="Номер телефона"><PhoneInput value={phone} onChange={(event) => setPhone(event.target.value)} required /></Field>
           <Field label="Роль"><Select value={role} onValueChange={setRole} options={ROLES.filter(({ value }) => value !== "owner")} /></Field>
           <Button type="submit" loading={invite.isPending}>Пригласить</Button>
         </form>

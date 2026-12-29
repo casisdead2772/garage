@@ -1,0 +1,6 @@
+# Optional overrides for config.yaml. Secrets stay in environment variables.
+regional:
+  currency: PLN
+  time_zone: Europe/Warsaw
+notifications:
+  public_url: http://localhost:3000

@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { OPENING_HOURS_DAY_SHORT_LABELS, OPENING_HOURS_WEEKDAYS } from "@/app/components/opening-hours";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Field, Input, Textarea } from "@/components/ui/field";
+import { Field, Input, PhoneInput, Textarea } from "@/components/ui/field";
 import { appConfig } from "@/config/app";
 import { ApiError, errorText } from "@/lib/api-client";
 import type { ServiceProfilePoint } from "@/lib/service-cabinet";
@@ -124,7 +124,7 @@ export function ProfileForm({ point, part }: { point: ServiceProfilePoint; part:
         {part === "hours" && <HoursEditor value={draft.hours} errors={dayErrors} onChange={(hours) => update({ hours })} />}
         {part === "contacts" && <><div className="grid gap-4 sm:grid-cols-2">
           <Field label="Телефон" error={phoneError}>
-            <Input type="tel" value={draft.phone} onChange={(event) => { update({ phone: event.target.value }); setPhoneError(""); }} placeholder={appConfig.regional.phoneExample} autoComplete="tel" aria-invalid={Boolean(phoneError)} />
+            <PhoneInput value={draft.phone} onChange={(event) => { update({ phone: event.target.value }); setPhoneError(""); }} placeholder={appConfig.regional.phoneExample} autoComplete="tel" aria-invalid={Boolean(phoneError)} />
           </Field>
           <Field label="Сайт">
             <Input

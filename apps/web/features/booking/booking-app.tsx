@@ -8,7 +8,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, SectionHeader } from "@/components/ui/card";
-import { Field, Input, Textarea } from "@/components/ui/field";
+import { Field, Input, PhoneInput, Textarea } from "@/components/ui/field";
 import { EmptyState, Skeleton } from "@/components/ui/states";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { appConfig } from "@/config/app";
@@ -377,7 +377,7 @@ export function BookingApp({ point, contact, initialServiceId = "", initialVehic
               <Input data-field="name" value={name} autoComplete="name" maxLength={200} aria-invalid={Boolean(errors.name)} disabled={busy} onChange={(event) => { setName(event.target.value); clearErrors("name"); }} />
             </Field>
             <Field label="Телефон для связи" error={errors.phone}>
-              <Input data-field="phone" type="tel" value={phone} autoComplete="tel" maxLength={64} placeholder={appConfig.regional.phoneExample} aria-invalid={Boolean(errors.phone)} disabled={busy} onChange={(event) => { setPhone(event.target.value); clearErrors("phone"); }} />
+              <PhoneInput data-field="phone" value={phone} autoComplete="tel" placeholder={appConfig.regional.phoneExample} aria-invalid={Boolean(errors.phone)} disabled={busy} onChange={(event) => { setPhone(event.target.value); clearErrors("phone"); }} />
             </Field>
             <Field className="sm:col-span-2" error={errors.comment} label={isOther ? "Что нужно сделать" : <>Комментарий <span className="font-normal text-muted">(необязательно)</span></>}>
               <Textarea data-field="comment" aria-invalid={Boolean(errors.comment)} value={comment} maxLength={2000} rows={4} placeholder="Опишите проблему или пожелания" disabled={busy} onChange={(event) => { setComment(event.target.value); clearErrors("comment"); }} />

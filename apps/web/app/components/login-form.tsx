@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Field, Input } from "@/components/ui/field";
+import { Field, Input, PhoneInput } from "@/components/ui/field";
 import { appConfig } from "@/config/app";
 import { apiRequest, errorText } from "@/lib/api-client";
 import { fullPhone } from "@/lib/phone";
@@ -129,7 +129,7 @@ export default function LoginForm({ nextPath, onSuccess, initialPhone, compact =
           <p className="text-sm leading-6 text-muted">Пароль не нужен: пришлём код на этот номер. Если аккаунта ещё нет, он появится после подтверждения.</p>
         </div>
         <Field label="Номер телефона" hint={`С кодом страны, например ${appConfig.regional.phoneExample}`}>
-          <Input type="tel" value={phone} onChange={(event) => setPhone(event.target.value)} autoComplete="tel" required readOnly={pending !== null} />
+          <PhoneInput value={phone} onChange={(event) => setPhone(event.target.value)} autoComplete="tel" required readOnly={pending !== null} />
         </Field>
         {error && <Alert>{error}</Alert>}
         <Button type="submit" block loading={pending !== null}>{pending ? "Запрашиваем…" : "Получить код"}</Button>

@@ -9,7 +9,7 @@ import { toast } from "sonner";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, SectionHeader } from "@/components/ui/card";
-import { Field, Input } from "@/components/ui/field";
+import { Field, Input, PhoneInput } from "@/components/ui/field";
 import { Select } from "@/components/ui/select";
 import { appConfig } from "@/config/app";
 import { pointsKey, useCabinetRequest } from "@/features/cabinet/api";
@@ -121,7 +121,7 @@ export function CreateServiceForm({ query }: { query: string }) {
         <form className="grid gap-5" onSubmit={submit}>
           <Field label="Название"><Input value={name} onChange={(event) => setName(event.target.value)} maxLength={300} required /></Field>
           <Field label="Чем занимаетесь" error={problems.category}><Select value={category} onValueChange={setCategory} options={CATEGORIES} placeholder="Выберите" aria-invalid={Boolean(problems.category)} /></Field>
-          <Field label="Телефон для клиентов" error={problems.phone}><Input type="tel" value={phone} onChange={(event) => setPhone(event.target.value)} autoComplete="tel" required aria-invalid={Boolean(problems.phone)} /></Field>
+          <Field label="Телефон для клиентов" error={problems.phone}><PhoneInput value={phone} onChange={(event) => setPhone(event.target.value)} autoComplete="tel" required aria-invalid={Boolean(problems.phone)} /></Field>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Улица и дом"><Input value={address} onChange={(event) => setAddress(event.target.value)} maxLength={500} autoComplete="street-address" required /></Field>
             <Field label="Город"><Input value={city} onChange={(event) => setCity(event.target.value)} maxLength={100} autoComplete="address-level2" required /></Field>

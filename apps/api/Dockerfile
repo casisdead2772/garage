@@ -46,7 +46,7 @@ RUN apk add --no-cache ca-certificates tzdata \
 COPY --from=build /out/api /usr/local/bin/api
 COPY --from=build /out/bootstrap-admin /usr/local/bin/bootstrap-admin
 COPY --from=build /out/rebuild-search /usr/local/bin/rebuild-search
-COPY config.yaml /etc/garage/config.yaml
+COPY config*.yaml /etc/garage/
 
 WORKDIR /data
 USER garage

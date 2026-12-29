@@ -11,6 +11,7 @@ import { Card, SectionHeader } from "@/components/ui/card";
 import { Field } from "@/components/ui/field";
 import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/states";
+import { appConfig } from "@/config/app";
 import { useGarageSave, useVehicles } from "@/features/garage/api";
 import { errorText } from "@/lib/api-client";
 import { addMonths, formatDate, formatMoney, formatOdometer, type MaintenanceReminder, type MaintenanceReminderInput } from "@/lib/garage";
@@ -62,7 +63,7 @@ export function Lines({ title, items, currency }: { title: string; items: Report
       <ul className="mt-2 divide-y divide-line">
         {items.map((item) => (
           <li className="flex items-start justify-between gap-4 py-2 text-sm leading-6" key={item.id}>
-            <span className="min-w-0 break-words">{item.title}{item.quantity !== 1 && <span className="text-muted"> · {item.quantity.toLocaleString("ru-RU")} {item.unit} × {formatMoney(item.unit_price_minor, currency)}</span>}</span>
+            <span className="min-w-0 break-words">{item.title}{item.quantity !== 1 && <span className="text-muted"> · {item.quantity.toLocaleString(appConfig.regional.locale)} {item.unit} × {formatMoney(item.unit_price_minor, currency)}</span>}</span>
             <span className="shrink-0 font-semibold">{formatMoney(item.total_minor, currency)}</span>
           </li>
         ))}

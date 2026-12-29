@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Field, Input } from '@/components/ui/field';
+import { Field, Input, PhoneInput } from '@/components/ui/field';
 import { appConfig } from '@/config/app';
 import { apiRequest, errorText } from '@/lib/api-client';
 import type { TestLogin } from '@/lib/test-login';
@@ -74,7 +74,7 @@ export function LoginForm({ nextPath, test }: { nextPath: string; test: TestLogi
   return (
     <form key="phone" className="grid gap-5" onSubmit={requestCode}>
       <Field label="Номер телефона" hint={`С кодом страны, например ${appConfig.regional.phoneExample}`}>
-        <Input type="tel" value={phone} onChange={(event) => setPhone(event.target.value)} autoComplete="tel" required />
+        <PhoneInput value={phone} onChange={(event) => setPhone(event.target.value)} autoComplete="tel" required />
       </Field>
       {error && <Alert>{error}</Alert>}
       <Button type="submit" block loading={loading}>Получить код</Button>

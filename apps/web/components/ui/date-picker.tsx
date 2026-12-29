@@ -4,6 +4,7 @@ import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 import { useId, useState, type ChangeEvent } from "react";
 import { DayPicker, type DropdownProps } from "react-day-picker";
 import { ru } from "react-day-picker/locale/ru";
+import { appConfig } from "@/config/app";
 import { cn } from "@/lib/cn";
 import { Button } from "./button";
 import { controlClass } from "./field";
@@ -21,7 +22,7 @@ function toValue(date: Date): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
-const dateFormat = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short", year: "numeric" });
+const dateFormat = new Intl.DateTimeFormat(appConfig.regional.locale, { day: "numeric", month: "short", year: "numeric" });
 const formatValue = (date: Date) => dateFormat.format(date).replace(/\s*г\.$/, "");
 
 function CalendarDropdown({ value, options = [], onChange, "aria-label": label }: DropdownProps) {

@@ -1,0 +1,21 @@
+{
+  "name": "Garage",
+  "domain": "garage.example",
+  "regional": {
+    "locale": "ru-RU",
+    "language": "ru",
+    "mapLocale": "ru_RU",
+    "currency": "PLN",
+    "timeZone": "Europe/Warsaw",
+    "countryCode": "PL",
+    "phonePrefix": "+48",
+    "phoneMask": "+48 ### ### ###",
+    "phoneExample": "+48 501 002 003",
+    "defaultCity": "Warszawa",
+    "defaultMapCenter": {
+      "latitude": 52.2297,
+      "longitude": 21.0122,
+      "zoom": 11
+    }
+  }
+}
