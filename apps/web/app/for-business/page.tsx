@@ -24,7 +24,7 @@ export default function ForBusinessPage() {
     <>
       <SiteHeader />
       <main id="main" className="min-h-[70vh] bg-canvas py-6 text-ink sm:py-10 lg:py-14">
-        <div className="mx-auto grid w-[calc(100%-2rem)] max-w-[1216px] gap-4 sm:w-[calc(100%-3rem)] lg:gap-6">
+        <div className="mx-auto grid w-[calc(100%-2rem)] max-w-[1312px] gap-4 sm:w-[calc(100%-3rem)] lg:gap-6">
           <section className="grid items-end gap-x-8 overflow-hidden rounded-2xl bg-sky px-5 pt-8 sm:px-10 sm:pt-12 md:grid-cols-[minmax(0,1fr)_16rem] lg:grid-cols-[minmax(0,1fr)_20rem] lg:px-14">
             <div className="pb-8 sm:pb-12">
               <h1 className="max-w-2xl text-3xl font-extrabold leading-[1.1] tracking-[-0.04em] sm:text-4xl lg:text-5xl">Принимайте записи в свой автосервис</h1>

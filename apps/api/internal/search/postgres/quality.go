@@ -18,6 +18,8 @@ type qualitySignal struct {
 type qualityInput struct {
 	// distance is the SQL distance in metres, empty when the place of the customer is unknown.
 	distance string
+	// day numbers the day of the search. The cursor keeps the moment, so all pages share it.
+	day int64
 }
 
 // qualitySignals are computed by the query. Free time is added later by the search service,
@@ -53,6 +55,14 @@ var qualitySignals = []qualitySignal{
 				+ (COALESCE(s.image_url, '') <> '')::integer
 				+ (EXISTS (SELECT 1 FROM auto_service_point_opening_hours oh WHERE oh.point_id = s.id))::integer
 			) / 6.0`
+		},
+	},
+	{
+		// Similar services take turns: the number of a service looks random, but is the same all day.
+		name:   "rotation",
+		weight: func(w search.QualityWeights) float64 { return w.Rotation },
+		value: func(input qualityInput) string {
+			return fmt.Sprintf("(hashtextextended(s.id::text, %d) & 1048575) / 1048575.0", input.day)
 		},
 	},
 }

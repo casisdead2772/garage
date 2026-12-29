@@ -5,6 +5,7 @@ import { useMemo } from "react";
 import { apiRequest } from "@/lib/api-client";
 import type { TagListResponse } from "@/lib/auto-service-points";
 import { CATALOG_PAGE_SIZE } from "./page-size";
+import { serializeFilters, type CatalogFilters } from "./filters";
 import type { CatalogItem, CatalogPage } from "./search-types";
 
 /** The most the API returns at once. */
@@ -49,16 +50,18 @@ export function useCatalogList(filtersKey: string, initial: InitialCatalogPage |
 
 /**
  * The list is paged, but the map must show every match. When the first page is not the whole result,
- * the rest is requested separately, and only while the map is on screen.
+ * the rest is requested separately, and only while the map is on screen. The list may follow the visible
+ * part of the map; the map itself always has the services around it, so moving it shows them at once.
  */
-export function useMapPoints({ filtersKey, active, list }: {
-  filtersKey: string;
+export function useMapPoints({ filters, active, list }: {
+  filters: CatalogFilters;
   active: boolean;
   list: ReturnType<typeof useCatalogList>;
 }) {
   // Checked by data, not by status: a failed "load more" keeps the pages already loaded.
   const firstPage = list.query.isPlaceholderData ? undefined : list.query.data?.pages[0];
-  const incomplete = Boolean(firstPage?.next_cursor);
+  const incomplete = filters.area !== null || Boolean(firstPage?.next_cursor);
+  const filtersKey = serializeFilters({ ...filters, area: null });
   const query = useQuery({
     queryKey: ["catalog", "map", filtersKey],
     queryFn: ({ signal }) => fetchPoints(filtersKey, MAP_POINT_LIMIT, null, signal),
@@ -76,7 +79,8 @@ export function useMapPoints({ filtersKey, active, list }: {
   return {
     points,
     /** Points of the current filters are still on the way; the map keeps the previous ones. */
-    updating: firstPage ? incomplete && query.isPending : !list.query.isError,
+    updating: firstPage || filters.area ? incomplete && query.isPending : !list.query.isError,
+    total: all ? query.data?.total ?? 0 : list.total,
     failed: incomplete && query.isError,
     retry: query.refetch,
   };

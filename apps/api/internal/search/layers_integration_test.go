@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -106,5 +107,57 @@ func TestEachQualitySignalOrdersEqualServices(t *testing.T) {
 				t.Fatalf("order = %v, want %s first", after, before[1])
 			}
 		})
+	}
+}
+
+func TestRotationChangesOrderOnlyBetweenDays(t *testing.T) {
+	pool, service := newQualityService(t)
+	const similar, days = 6, 12
+	verified := layerPoint(t, pool, "Verified")
+	change(t, pool, verify, verified)
+	ids := []string{verified}
+	for range similar {
+		ids = append(ids, layerPoint(t, pool, "Similar"))
+	}
+	for _, id := range ids {
+		change(t, pool, workTag, id)
+		indexPoint(t, pool, id)
+	}
+
+	leaders := map[string]bool{}
+	for day := range days {
+		// The last second of a day: the following pages are requested on the next one.
+		now := time.Date(2026, time.December, 1+day, 23, 59, 59, 0, time.UTC)
+		service.SetClock(func() time.Time { return now })
+		whole := layerOrder(t, pool, service)
+		if len(whole) != len(ids) || whole[0] != verified {
+			t.Fatalf("order = %v, want all %d services and the verified %s first", whole, len(ids), verified)
+		}
+		leaders[whole[1]] = true
+
+		var paged []string
+		for cursor := ""; ; {
+			page, err := service.List(context.Background(), search.Query{
+				Text: "замена масла", Limit: 2, RawCursor: cursor, Weights: searchWeights(),
+				Radius: &search.RadiusFilter{Latitude: customerLatitude, Longitude: customerLongitude, RadiusMeters: 50000},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, item := range page.Items {
+				paged = append(paged, item.ID)
+			}
+			if page.NextCursor == nil {
+				break
+			}
+			cursor = *page.NextCursor
+			now = now.Add(time.Second)
+		}
+		if !slices.Equal(paged, whole) {
+			t.Fatalf("pages = %v, want the order of the first day %v", paged, whole)
+		}
+	}
+	if len(leaders) < 2 {
+		t.Fatalf("the same service leads on each of %d days", days)
 	}
 }

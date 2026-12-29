@@ -11,6 +11,9 @@ import (
 // minutes mean a job of any length. Services without free time are absent from the result.
 type FreeTime func(ctx context.Context, pointIDs []string, minutes int) (map[string]NearestTime, error)
 
+// FreeOnDay selects the services that have free time on a day, see Query.FreeOn.
+type FreeOnDay func(ctx context.Context, pointIDs []string, minutes int, day string) ([]string, error)
+
 type NearestTime struct {
 	StartsAt time.Time
 	TimeZone string
@@ -38,15 +41,59 @@ func (s *Service) WithFreeTime(find FreeTime) *Service {
 	return s
 }
 
-// nearest asks for the free time once per job length, and there are only a few different ones.
-func (s *Service) nearest(ctx context.Context, candidates []Candidate) (map[string]NearestTime, error) {
-	byMinutes := make(map[int][]string)
+// WithFreeOnDay turns on the filter by a day.
+func (s *Service) WithFreeOnDay(find FreeOnDay) *Service {
+	s.freeOnDay = find
+	return s
+}
+
+func groupByMinutes(candidates []Candidate) map[int][]string {
+	result := make(map[int][]string)
 	for _, candidate := range candidates {
 		minutes := min(candidate.Minutes, maxJobMinutes)
-		byMinutes[minutes] = append(byMinutes[minutes], candidate.ID)
+		result[minutes] = append(result[minutes], candidate.ID)
 	}
+	return result
+}
+
+// withCalendar resolves the filter by a day and the order by free time.
+func (s *Service) withCalendar(ctx context.Context, query Query, plan Plan, at time.Time) (Plan, error) {
+	soon := query.Sort == SortSoon && s.freeTime != nil
+	if query.FreeOn == "" && !soon {
+		return plan, nil
+	}
+	candidates, err := s.store.Bookable(ctx, query, plan, at, maxTodayCandidates)
+	if err != nil {
+		return plan, err
+	}
+	if query.FreeOn != "" {
+		plan.FreeOnIDs = []string{}
+		if s.freeOnDay != nil {
+			for minutes, ids := range groupByMinutes(candidates) {
+				free, err := s.freeOnDay(ctx, ids, minutes, query.FreeOn)
+				if err != nil {
+					return plan, err
+				}
+				plan.FreeOnIDs = append(plan.FreeOnIDs, free...)
+			}
+		}
+	}
+	if soon {
+		nearest, err := s.nearest(ctx, candidates)
+		if err != nil {
+			return plan, err
+		}
+		for id, item := range nearest {
+			plan.Soon = append(plan.Soon, SoonTime{ID: id, Minutes: item.StartsAt.Unix() / 60})
+		}
+	}
+	return plan, nil
+}
+
+// nearest asks for the free time once per job length, and there are only a few different ones.
+func (s *Service) nearest(ctx context.Context, candidates []Candidate) (map[string]NearestTime, error) {
 	result := make(map[string]NearestTime, len(candidates))
-	for minutes, ids := range byMinutes {
+	for minutes, ids := range groupByMinutes(candidates) {
 		found, err := s.freeTime(ctx, ids, minutes)
 		if err != nil {
 			return nil, err
@@ -101,8 +148,11 @@ func (s *Service) search(ctx context.Context, query Query, plan Plan, at time.Ti
 	if err != nil {
 		return Page{}, nil, err
 	}
+	if plan, err = s.withCalendar(ctx, query, plan, at); err != nil {
+		return Page{}, nil, err
+	}
 	page, position, err := s.store.Search(ctx, query, plan, at)
-	if err == nil {
+	if err == nil && query.Sort == "" {
 		err = s.raiseSoon(ctx, page, query.Weights.Quality, at)
 	}
 	return page, position, err
@@ -111,6 +161,9 @@ func (s *Service) search(ctx context.Context, query Query, plan Plan, at time.Ti
 func (s *Service) count(ctx context.Context, query Query, plan Plan, at time.Time) (int, error) {
 	plan, err := s.withFreeToday(ctx, query, plan, at)
 	if err != nil {
+		return 0, err
+	}
+	if plan, err = s.withCalendar(ctx, query, plan, at); err != nil {
 		return 0, err
 	}
 	return s.store.Count(ctx, query, plan, at)

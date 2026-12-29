@@ -12,6 +12,7 @@ import { Select } from "@/components/ui/select";
 import { EmptyState, Skeleton } from "@/components/ui/states";
 import { ApiError, errorText } from "@/lib/api-client";
 import { fetchPoints, serviceBookingKeys } from "./api";
+import { NewVisitButton } from "./new-visit-dialog";
 import { ServiceBookings } from "./service-bookings";
 
 const pageUrl = (pointId: string) => `/cabinet/bookings${pointId ? `?point_id=${encodeURIComponent(pointId)}` : ""}`;
@@ -33,6 +34,7 @@ export function ServiceBookingsApp({ pointId }: { pointId: string }) {
         description={point ? name(point) : undefined}
         action={point && (
           <div className="flex flex-wrap gap-2">
+            <NewVisitButton pointId={point.id} pointTimeZone={point.time_zone} />
             <Button asChild variant="secondary"><Link href={`/cabinet/hours?point_id=${encodeURIComponent(point.id)}#booking-hours`}>Часы записи</Link></Button>
             <Button asChild variant="secondary"><Link href={`/services/${point.id}/booking`} target="_blank">Как видит клиент</Link></Button>
           </div>

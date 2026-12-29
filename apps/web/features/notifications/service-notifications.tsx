@@ -1,7 +1,6 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ExternalLink, Send } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -9,7 +8,6 @@ import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, SectionHeader } from "@/components/ui/card";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Skeleton } from "@/components/ui/states";
 import { pointPath, useCabinetRequest } from "@/features/cabinet/api";
 import { CabinetPage } from "@/features/cabinet/cabinet-page";
@@ -17,69 +15,11 @@ import { errorText } from "@/lib/api-client";
 import { MEMBERSHIP_ROLE_LABELS } from "@/lib/service-cabinet";
 import { notificationKeys, type ServiceNotificationsView, type ServiceSettings, type TelegramLink } from "./api";
 import { SwitchRow } from "./switch-row";
+import { TELEGRAM_ERRORS, TelegramCard } from "./telegram-card";
 
 const CHECK_LINK_MS = 3000;
 
 type Member = ServiceNotificationsView["members"][number];
-
-function TelegramCard({ pointId, configured, connected, waiting, onWaiting }: {
-  pointId: string;
-  configured: boolean;
-  connected: boolean;
-  /** The link has been created and the chat is not connected yet. */
-  waiting: TelegramLink | null;
-  onWaiting: (link: TelegramLink | null) => void;
-}) {
-  const request = useCabinetRequest();
-  const client = useQueryClient();
-  const base = `${pointPath(pointId)}/notifications`;
-  const connect = useMutation({
-    mutationFn: () => request<TelegramLink>(`${base}/telegram-link`, { method: "POST", messages: { 503: "Telegram сейчас не отвечает. Попробуйте позже" } }),
-    onSuccess: onWaiting,
-  });
-  const disconnect = useMutation({
-    mutationFn: () => request<ServiceNotificationsView>(`${base}/telegram`, { method: "DELETE" }),
-    onSuccess: (view) => {
-      client.setQueryData(notificationKeys.service(pointId), view);
-      toast.success("Telegram отключён");
-    },
-    onError: (reason) => toast.error(errorText(reason)),
-  });
-
-  return (
-    <Card>
-      <SectionHeader
-        icon={<Send className="size-5" />}
-        title="Telegram"
-        description="Новые записи приходят сразу. Заявку можно принять или отклонить прямо в чате."
-        action={connected && <Badge tone="success">Подключён</Badge>}
-      />
-      <div className="mt-5">
-        {!configured ? (
-          <Alert tone="info" title="Telegram не настроен">Администратор сайта ещё не подключил бота. Записи видны на сайте.</Alert>
-        ) : connected ? (
-          <ConfirmDialog
-            trigger={<Button variant="secondary" loading={disconnect.isPending}>Отключить</Button>}
-            title="Отключить Telegram?"
-            description="Сообщения об этом сервисе перестанут приходить вам в Telegram."
-            confirmLabel="Отключить"
-            destructive
-            onConfirm={() => disconnect.mutate()}
-          />
-        ) : waiting ? (
-          <div className="grid justify-items-start gap-3">
-            <p className="text-sm leading-6">Откройте бота и нажмите «Запустить». Ссылка одноразовая и действует 15 минут. Не пересылайте её: она связывает чат с вашим аккаунтом.</p>
-            <Button asChild><a href={waiting.url} target="_blank" rel="noopener noreferrer"><ExternalLink className="size-4" aria-hidden="true" />Открыть Telegram</a></Button>
-            <p className="text-sm text-muted" role="status">Ждём подключения…</p>
-          </div>
-        ) : (
-          <Button loading={connect.isPending} onClick={() => connect.mutate()}>Подключить Telegram</Button>
-        )}
-        {connect.isError && <Alert className="mt-3">{errorText(connect.error)}</Alert>}
-      </div>
-    </Card>
-  );
-}
 
 function MemberSettings({ pointId, member, smsAvailable }: { pointId: string; member: Member; smsAvailable: boolean }) {
   const request = useCabinetRequest();
@@ -119,6 +59,7 @@ function MemberSettings({ pointId, member, smsAvailable }: { pointId: string; me
 
 function PointNotifications({ pointId }: { pointId: string }) {
   const request = useCabinetRequest();
+  const client = useQueryClient();
   const [link, setLink] = useState<TelegramLink | null>(null);
   const query = useQuery({
     queryKey: notificationKeys.service(pointId),
@@ -141,7 +82,17 @@ function PointNotifications({ pointId }: { pointId: string }) {
   const view = query.data;
   return (
     <>
-      <TelegramCard pointId={pointId} configured={view.telegram_configured} connected={connected} waiting={link} onWaiting={setLink} />
+      <TelegramCard
+        description="Новые записи приходят сразу. Заявку можно принять или отклонить прямо в чате."
+        offText="Администратор сайта ещё не подключил бота. Записи видны на сайте."
+        disconnectText="Сообщения об этом сервисе перестанут приходить вам в Telegram."
+        configured={view.telegram_configured}
+        connected={connected}
+        waiting={link}
+        onWaiting={setLink}
+        connect={() => request<TelegramLink>(`${pointPath(pointId)}/notifications/telegram-link`, { method: "POST", messages: TELEGRAM_ERRORS })}
+        disconnect={async () => { client.setQueryData(notificationKeys.service(pointId), await request<ServiceNotificationsView>(`${pointPath(pointId)}/notifications/telegram`, { method: "DELETE" })); }}
+      />
       <Card>
         <SectionHeader
           title={view.members.length > 1 ? "Кто что получает" : "Что вы получаете"}

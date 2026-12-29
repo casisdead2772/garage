@@ -39,11 +39,14 @@ export type ServiceNotificationsView = {
 
 export type TelegramLink = { url: string; expires_at: string };
 
+export type PersonalTelegram = { configured: boolean; connected: boolean };
+
 export const notificationKeys = {
   all: ["notifications"] as const,
   list: ["notifications", "list"] as const,
   unread: ["notifications", "unread"] as const,
   preferences: ["notification-preferences"] as const,
+  telegram: ["notification-telegram"] as const,
   service: (pointId: string) => ["cabinet", "notifications", pointId] as const,
 };
 

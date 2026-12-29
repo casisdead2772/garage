@@ -6,8 +6,10 @@ import (
 	"math"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/labstack/echo/v4"
 )
@@ -27,6 +29,8 @@ var allowedCategories = map[string]struct{}{
 	"vehicle_inspection": {},
 	"car_detailing":      {},
 }
+
+const maxIDs = 200
 
 var allowedPriceCategories = map[string]struct{}{
 	"economy": {},
@@ -144,6 +148,17 @@ func parseQuery(c echo.Context, weights Weights) (Query, error) {
 		return result, err
 	}
 
+	if result.Bookable, err = queryBool(c, "bookable"); err != nil {
+		return result, err
+	}
+
+	if raw := strings.TrimSpace(c.QueryParam("ids")); raw != "" {
+		result.IDs = strings.Split(raw, ",")
+		if len(result.IDs) > maxIDs || slices.ContainsFunc(result.IDs, func(id string) bool { return !isUUID(id) }) {
+			return result, fmt.Errorf("ids must be at most %d comma-separated UUIDs", maxIDs)
+		}
+	}
+
 	rawLatitude := strings.TrimSpace(c.QueryParam("lat"))
 	rawLongitude := strings.TrimSpace(c.QueryParam("lng"))
 	rawRadius := strings.TrimSpace(c.QueryParam("radius"))
@@ -166,6 +181,23 @@ func parseQuery(c echo.Context, weights Weights) (Query, error) {
 		result.Radius = &RadiusFilter{Latitude: latitude, Longitude: longitude, RadiusMeters: radius}
 	}
 
+	if result.Area, err = parseArea(c.QueryParam("area")); err != nil {
+		return result, err
+	}
+	result.FreeOn = strings.TrimSpace(c.QueryParam("free_on"))
+	if result.FreeOn != "" && result.FreeOn != DayToday && result.FreeOn != DayTomorrow {
+		if _, err := time.Parse(time.DateOnly, result.FreeOn); err != nil {
+			return result, fmt.Errorf("free_on must be today, tomorrow or a date as YYYY-MM-DD")
+		}
+	}
+	result.Sort = strings.TrimSpace(c.QueryParam("sort"))
+	switch {
+	case result.Sort != "" && result.Sort != SortDistance && result.Sort != SortSoon:
+		return result, fmt.Errorf("sort must be distance or soon")
+	case result.Sort == SortDistance && result.Radius == nil:
+		return result, fmt.Errorf("sort by distance needs lat, lng and radius")
+	}
+
 	if rawLimit := c.QueryParam("limit"); rawLimit != "" {
 		limit, err := strconv.Atoi(rawLimit)
 		if err != nil || limit < 1 || limit > 1000 {
@@ -178,6 +210,27 @@ func parseQuery(c echo.Context, weights Weights) (Query, error) {
 		return result, fmt.Errorf("cursor is too long")
 	}
 	return result, nil
+}
+
+// parseArea reads "south,west,north,east" in degrees.
+func parseArea(raw string) (*Bounds, error) {
+	if raw = strings.TrimSpace(raw); raw == "" {
+		return nil, nil
+	}
+	var values []float64
+	for _, part := range strings.Split(raw, ",") {
+		value, err := strconv.ParseFloat(strings.TrimSpace(part), 64)
+		if err != nil || math.IsNaN(value) {
+			values = nil
+			break
+		}
+		values = append(values, value)
+	}
+	if len(values) != 4 || values[0] < -90 || values[2] > 90 || values[1] < -180 || values[3] > 180 ||
+		values[0] >= values[2] || values[1] >= values[3] {
+		return nil, fmt.Errorf("area must be south,west,north,east in degrees")
+	}
+	return &Bounds{South: values[0], West: values[1], North: values[2], East: values[3]}, nil
 }
 
 func parseTagSlugs(rawValues []string, parameter string) ([]string, error) {

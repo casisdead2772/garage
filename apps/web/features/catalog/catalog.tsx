@@ -1,8 +1,8 @@
 "use client";
 
-import { List, Map as MapIcon, SlidersHorizontal } from "lucide-react";
+import { Map as MapIcon, SlidersHorizontal } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useFavorites } from "@/app/components/use-favorites";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -16,29 +16,27 @@ import { ActiveFilters } from "./active-filters";
 import { CarSelect, carName, useGarageCars } from "./car-select";
 import { EmptyResults } from "./empty-results";
 import { FilterPanel } from "./filter-panel";
-import { DEFAULT_RADIUS_KM, panelFilterCount } from "./filters";
+import { countInArea, DEFAULT_RADIUS_KM, panelFilterCount, serializeFilters } from "./filters";
 import { RadiusSelect } from "./geo-fields";
 import { MapPane } from "./map/map-pane";
+import type { MapMove } from "./map/map-types";
 import { useNearestSlot, useNearestSlots } from "./nearest-slots";
-import { PopularWorks } from "./popular-works";
 import { SearchHero } from "./search-hero";
 import { SearchNotes } from "./search-notes";
 import type { PopularWork } from "./search-types";
 import { ServiceCard } from "./service-card";
-import { useCatalogFilters } from "./use-catalog-filters";
+import { DaySelect, SortSelect } from "./day-select";
+import { useCatalogFilters, useMapUrl } from "./use-catalog-filters";
 import { useCatalogDictionary, useCatalogList, useMapPoints, type InitialCatalogPage } from "./use-catalog-results";
 import { useGeolocation } from "./use-geolocation";
 import { useMediaQuery } from "./use-media-query";
-
-const VIEWS = [{ id: "list", label: "Список", icon: List }, { id: "map", label: "Карта", icon: MapIcon }] as const;
-type View = (typeof VIEWS)[number]["id"];
 
 function CardSkeletons() {
   return (
     <div className="grid gap-3" role="status" aria-label="Загружаем сервисы">
       {[0, 1, 2, 3].map((index) => (
-        <div className="flex gap-3 rounded-2xl border border-line bg-white p-4 sm:gap-5 sm:p-5" key={index}>
-          <Skeleton className="size-16 shrink-0 sm:size-28 sm:rounded-2xl" />
+        <div className="flex gap-3 rounded-2xl border border-line bg-white p-4 sm:gap-4" key={index}>
+          <Skeleton className="size-16 shrink-0 sm:size-20" />
           <div className="grid flex-1 content-start gap-3">
             <Skeleton className="h-6 w-2/3" />
             <Skeleton className="h-4 w-1/3" />
@@ -51,6 +49,9 @@ function CardSkeletons() {
   );
 }
 
+/** Several quick zoom steps make one request. */
+const AREA_DELAY_MS = 350;
+
 export function Catalog({ initial, renderedAt, loggedIn, popularWorks }: {
   initial: InitialCatalogPage | null;
   renderedAt: number;
@@ -59,20 +60,29 @@ export function Catalog({ initial, renderedAt, loggedIn, popularWorks }: {
 }) {
   const { filters, key, update, reset } = useCatalogFilters();
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [view, setView] = useState<View>("list");
-  const [selection, setSelection] = useState<{ id: string; key: string; version: number } | null>(null);
+  const { view, pointId: selectedId, position, change: changeMap } = useMapUrl();
+  const [selectionVersion, setSelectionVersion] = useState(0);
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
   const resultsRef = useRef<HTMLElement>(null);
-  const mapButtonRef = useRef<HTMLButtonElement>(null);
+  const mapRef = useRef<HTMLElement>(null);
+  const sortByDistanceRef = useRef(false);
   const desktop = useMediaQuery("(min-width: 1024px)");
   const favorites = useFavorites();
 
   const mapActive = desktop || view === "map";
   const list = useCatalogList(key, initial, renderedAt);
-  const map = useMapPoints({ filtersKey: key, active: mapActive, list });
+  const map = useMapPoints({ filters, active: mapActive, list });
   const { query, items, total } = list;
   const refreshing = query.isPlaceholderData;
   // Notes and conditions belong to the answer for the current filters, not to the previous one.
   const answer = refreshing ? undefined : list.first;
+  // The meaning of the text does not depend on the other filters: while they load, the known one stays.
+  const [known, setKnown] = useState({ q: filters.q, page: answer });
+  if (answer && known.page !== answer) setKnown({ q: filters.q, page: answer });
+  const explained = answer ?? (known.q === filters.q ? known.page : undefined);
+  const understood = explained?.interpretation ?? null;
+  // The points are already here, so moving the map gives the new number at once.
+  const inView = filters.area && !map.updating && refreshing ? countInArea(map.points, filters.area) : null;
   const cars = useGarageCars(loggedIn);
   const vehicleId = filters.car ? cars.find((car) => carName(car) === filters.car)?.id : undefined;
 
@@ -81,44 +91,64 @@ export function Catalog({ initial, renderedAt, loggedIn, popularWorks }: {
 
   const radiusMeters = filters.geo?.radiusMeters ?? DEFAULT_RADIUS_KM * 1000;
   const onLocated = useCallback(
-    (latitude: number, longitude: number) => update({ geo: { latitude, longitude, radiusMeters } }),
+    (latitude: number, longitude: number) => {
+      update({ geo: { latitude, longitude, radiusMeters }, ...(sortByDistanceRef.current && { sort: "distance" }) });
+      sortByDistanceRef.current = false;
+    },
     [radiusMeters, update],
   );
   const geolocation = useGeolocation(onLocated);
 
-  const selectedId = selection?.key === key ? selection.id : null;
   const selected = (selectedId && (map.points.find((point) => point.id === selectedId) ?? items.find((point) => point.id === selectedId))) || null;
   const nearestSlots = useNearestSlots(query.data?.pages ?? []);
   const selectedNearest = useNearestSlot(selected);
-  const select = useCallback(
-    (id: string) => setSelection((current) => ({ id, key, version: (current?.version ?? 0) + 1 })),
-    [key],
-  );
+  const select = useCallback((id: string) => {
+    changeMap({ point: id });
+    setSelectionVersion((version) => version + 1);
+  }, [changeMap]);
+  const areaTimerRef = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(areaTimerRef.current), []);
+  const onMove = useCallback(({ position: at, area, byUser }: MapMove) => {
+    window.clearTimeout(areaTimerRef.current);
+    // The plain home page keeps its plain address until the visitor uses the map.
+    if (byUser || new URLSearchParams(window.location.search).has("point")) changeMap({ at });
+    if (!byUser) return;
+    // The list follows the map once it has stopped.
+    areaTimerRef.current = window.setTimeout(() => {
+      update({ area }, "replace");
+      // The list is a new one: show its beginning. The map is sticky and stays where it is.
+      const results = resultsRef.current;
+      if (window.matchMedia("(min-width: 1024px)").matches && results && results.getBoundingClientRect().top < 0) results.scrollIntoView({ block: "start" });
+    }, AREA_DELAY_MS);
+  }, [changeMap, update]);
+  // The order does not change what is on the map, and an area is the view itself.
+  const fitKey = filters.area ? null : serializeFilters({ ...filters, sort: "" });
 
   function scrollToResults() {
     resultsRef.current?.scrollIntoView({ block: "start" });
   }
 
   function openMap() {
-    setView("map");
-    if (desktop) return;
-    scrollToResults();
-    // The control that was pressed disappears with the list.
-    mapButtonRef.current?.focus({ preventScroll: true });
+    changeMap({ view: "map" }, "push");
+    // After the map has taken the place of the list. The pressed button disappears, so the map takes the focus.
+    requestAnimationFrame(() => {
+      mapRef.current?.scrollIntoView({ block: "start" });
+      mapRef.current?.focus({ preventScroll: true });
+    });
   }
 
   const filterCount = panelFilterCount(filters);
-  const countText = query.isPending || refreshing ? "Ищем сервисы…" : query.isError && items.length === 0 ? "Список не загрузился" : total === 0 ? "Ничего не нашлось" : servicesCount(total);
+  const countText = inView ? servicesCount(inView) : query.isPending || refreshing ? "Ищем сервисы…" : query.isError && items.length === 0 ? "Список не загрузился" : total === 0 ? "Ничего не нашлось" : servicesCount(total);
 
   return (
     <>
-      <SearchHero filters={filters} update={update} geolocation={geolocation} onSubmit={scrollToResults} />
+      <SearchHero filters={filters} understood={understood} popularWorks={popularWorks} update={update} geolocation={geolocation} onSubmit={scrollToResults} />
 
-      <section ref={resultsRef} className="mx-auto w-full max-w-[1376px] scroll-mt-16 px-4 pb-14 pt-6 sm:px-6 lg:scroll-mt-[72px] lg:px-8 lg:pt-8" aria-labelledby="catalog-title">
-        {!key && <PopularWorks works={popularWorks} update={update} />}
-
-        <div className="flex flex-wrap items-center gap-2">
-          <h2 className="-order-2 mr-auto w-[calc(100%-7rem)] sm:order-none text-2xl font-bold tracking-[-0.03em] sm:w-auto" id="catalog-title" aria-live="polite">{countText}</h2>
+      <section ref={resultsRef} className="grid scroll-mt-16 items-start gap-x-6 lg:scroll-mt-[72px] lg:grid-cols-2 lg:pl-[max(2rem,calc((100%-1376px)/2+2rem))]" aria-labelledby="catalog-title">
+        {/* The list keeps the left edge of the header; the map goes to the right edge of the window. */}
+        <div className="min-w-0 px-4 pt-4 sm:px-6 lg:px-0 lg:pb-10 lg:pt-6">
+        <h2 className="text-xl font-bold tracking-[-0.03em] sm:text-2xl" id="catalog-title" aria-live="polite">{countText}</h2>
+        <div className="-mx-4 mt-2 flex items-center gap-2 overflow-x-auto px-4 py-1 [scrollbar-width:none] *:shrink-0 sm:mx-0 sm:flex-wrap sm:px-0">
 
           <Sheet
             open={filtersOpen}
@@ -141,33 +171,18 @@ export function Catalog({ initial, renderedAt, loggedIn, popularWorks }: {
               </>
             )}
           >
-            <FilterPanel filters={filters} update={update} geolocation={geolocation} works={works} makes={makes} />
+            <FilterPanel filters={filters} understood={understood} update={update} geolocation={geolocation} works={works} makes={makes} />
           </Sheet>
 
           <ToggleChip className="min-h-11 rounded-xl" pressed={filters.openNow} onClick={() => update({ openNow: !filters.openNow })}>Открыто сейчас</ToggleChip>
+          <DaySelect filters={filters} update={update} renderedAt={renderedAt} />
+          <SortSelect filters={filters} update={update} onNeedPlace={() => { sortByDistanceRef.current = true; geolocation.locate(); }} />
           <CarSelect cars={cars} value={filters.car} onChange={(car) => update({ car })} />
           {filters.geo && <RadiusSelect geo={filters.geo} onChange={(geo) => update({ geo })} className="min-h-11 w-auto py-2" />}
-
-          <div className="-order-1 flex rounded-xl bg-line/60 p-1 sm:order-none lg:hidden" role="group" aria-label="Вид результатов">
-            {VIEWS.map(({ id, label, icon: Icon }) => (
-              <button
-                key={id}
-                ref={id === "map" ? mapButtonRef : undefined}
-                type="button"
-                aria-pressed={view === id}
-                aria-label={label}
-                className={cn("inline-flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm font-semibold text-muted transition", view === id && "bg-white text-brand-dark shadow-sm")}
-                onClick={() => setView(id)}
-              >
-                <Icon className="size-4" aria-hidden="true" />
-                <span className="hidden sm:inline">{label}</span>
-              </button>
-            ))}
-          </div>
         </div>
 
-        <ActiveFilters filters={filters} works={works.data?.items ?? []} makes={makes.data?.items ?? []} understood={answer?.interpretation ?? null} update={update} reset={reset} />
-        <SearchNotes page={answer} update={update} geolocation={geolocation} />
+        <ActiveFilters filters={filters} works={works.data?.items ?? []} makes={makes.data?.items ?? []} understood={understood} update={update} reset={reset} />
+        <SearchNotes page={explained} update={update} geolocation={geolocation} />
         {filters.car && answer && !answer.car_make && <p className="mt-3 text-sm leading-6 text-muted">Марку «{filters.car}» мы не знаем, поэтому порядок списка обычный.</p>}
 
         {favorites.status === "error" && (
@@ -176,8 +191,7 @@ export function Catalog({ initial, renderedAt, loggedIn, popularWorks }: {
           </Alert>
         )}
 
-        <div className="mt-5 grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(380px,0.8fr)] xl:gap-6">
-          <div className={cn("min-w-0", view === "map" && "hidden lg:block")} aria-busy={query.isPending || refreshing}>
+          <div className={cn("mt-4 min-w-0 pb-8 lg:pb-0", view === "map" && "hidden lg:block")} aria-busy={query.isPending || refreshing}>
             {query.isPending && <CardSkeletons />}
 
             {query.isError && items.length === 0 && (
@@ -201,7 +215,7 @@ export function Catalog({ initial, renderedAt, loggedIn, popularWorks }: {
             {items.length > 0 && (
               <ul className={cn("grid gap-3 transition-opacity", refreshing && "opacity-50")}>
                 {items.map((point) => (
-                  <li className="min-w-0" key={point.id}>
+                  <li className="min-w-0" key={point.id} onMouseEnter={() => setHoveredId(point.id)} onMouseLeave={() => setHoveredId(null)}>
                     <ServiceCard
                       point={point}
                       vehicleId={vehicleId}
@@ -214,10 +228,6 @@ export function Catalog({ initial, renderedAt, loggedIn, popularWorks }: {
                         disabled: favorites.status === "loading",
                         error: favorites.errors.get(point.id),
                         onToggle: favorites.toggleFavorite,
-                      }}
-                      onShowOnMap={(id) => {
-                        select(id);
-                        openMap();
                       }}
                     />
                   </li>
@@ -237,40 +247,51 @@ export function Catalog({ initial, renderedAt, loggedIn, popularWorks }: {
 
             {items.length > 0 && (
               <div className="pointer-events-none sticky bottom-[calc(5rem+env(safe-area-inset-bottom))] z-30 mt-4 flex justify-center lg:hidden">
-                <Button className="pointer-events-auto rounded-full shadow-card" onClick={openMap}>
-                  <MapIcon className="size-4" aria-hidden="true" />На карте
+                <Button className="pointer-events-auto rounded-full border-ink bg-ink shadow-card hover:border-ink hover:bg-ink/90" onClick={openMap}>
+                  <MapIcon className="size-4" aria-hidden="true" />Карта
                 </Button>
               </div>
             )}
           </div>
 
-          {/* Offsets leave room for the sticky site header: 64px on mobile, 72px on desktop. */}
-          <aside
-            className={cn("h-[calc(100dvh-13rem)] min-h-[420px] min-w-0 lg:sticky lg:top-[89px] lg:block lg:h-[calc(100dvh-106px)]", view === "list" && "hidden")}
-            aria-label="Карта результатов"
-          >
+        </div>
+
+        {/* On a phone the map fills the room between the header (64px) and the bottom menu (about 60px). */}
+        <aside
+          ref={mapRef}
+          tabIndex={-1}
+          className={cn("mx-2 mb-4 mt-3 h-[calc(100dvh-64px-60px-1rem-env(safe-area-inset-bottom))] min-h-[360px] min-w-0 scroll-mt-[72px] outline-none lg:sticky lg:top-[72px] lg:m-0 lg:block lg:h-[calc(100dvh-72px)]", view === "list" && "hidden")}
+          aria-label="Карта результатов"
+        >
             <MapPane
               active={mapActive}
               points={map.points}
               updating={map.updating}
               failed={map.failed}
-              total={total}
-              fitKey={key}
+              total={map.total}
+              visible={filters.area && !map.updating ? inView ?? total : null}
+              fitKey={fitKey}
+              initialPosition={position}
+              vehicleId={vehicleId}
+              hoveredId={hoveredId}
               selected={selected}
               nearest={selectedNearest}
-              selectionVersion={selection?.version ?? 0}
+              selectionVersion={selectionVersion}
               origin={filters.geo}
               renderedAt={renderedAt}
               onSelect={select}
               onRetry={map.retry}
-              onClearSelection={() => setSelection(null)}
+              onClearSelection={() => changeMap({ point: null })}
+              onMove={onMove}
+              onShowList={() => { changeMap({ view: null }); scrollToResults(); }}
             />
-          </aside>
-        </div>
+        </aside>
+      </section>
 
-        <div className="mt-14 flex flex-col gap-4 border-t border-line pt-8 sm:flex-row sm:items-center sm:justify-between">
+      <section className="mx-auto w-full max-w-[1376px] px-4 pb-12 sm:px-6 lg:px-8" aria-labelledby="own-service">
+        <div className="flex flex-col gap-4 border-t border-line pt-8 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h2 className="text-xl font-bold tracking-[-0.025em]">Это ваш сервис?</h2>
+            <h2 className="text-xl font-bold tracking-[-0.025em]" id="own-service">Это ваш сервис?</h2>
             <p className="mt-1.5 max-w-xl text-sm leading-6 text-muted">Подтвердите управление карточкой: сможете обновлять контакты и цены и принимать онлайн-записи.</p>
           </div>
           <Button asChild variant="secondary"><Link href="/for-business">Управлять карточкой</Link></Button>

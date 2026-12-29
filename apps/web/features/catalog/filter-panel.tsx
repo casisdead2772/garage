@@ -4,17 +4,17 @@ import type { UseQueryResult } from "@tanstack/react-query";
 import { ToggleChip } from "@/components/ui/toggle-chip";
 import { PRICE_CATEGORY_LABELS, type TagListResponse } from "@/lib/auto-service-points";
 import { FilterOptions } from "./filter-options";
-import { toggleValue, isPriceCategory, type CatalogFilters, type FlagFilter } from "./filters";
+import { toggleMake, toggleWork } from "./choices";
+import { isPriceCategory, type CatalogFilters, type FlagFilter } from "./filters";
 import { GeoFields } from "./geo-fields";
+import type { Interpretation } from "./search-types";
 import type { UpdateFilters } from "./use-catalog-filters";
 import type { Geolocation } from "./use-geolocation";
 
 export const FLAG_LABELS: Record<FlagFilter, string> = {
   openNow: "Открыто сейчас",
+  bookable: "Онлайн-запись",
   hasPhone: "Есть телефон",
-  hasWebsite: "Есть сайт",
-  hasAddress: "Есть адрес",
-  excludeDuplicates: "Без возможных дублей",
 };
 const FLAGS = Object.keys(FLAG_LABELS) as FlagFilter[];
 
@@ -26,8 +26,10 @@ const WORK_GROUPS = [
 const SINGLE_GROUP = [{ title: null, matches: () => true }];
 
 /** Every change applies at once; the sheet footer shows how many services match. */
-export function FilterPanel({ filters, update, geolocation, works, makes }: {
+export function FilterPanel({ filters, understood, update, geolocation, works, makes }: {
   filters: CatalogFilters;
+  /** How the current text was understood. Null while it is not known. */
+  understood: Interpretation | null;
   update: UpdateFilters;
   geolocation: Geolocation;
   works: UseQueryResult<TagListResponse>;
@@ -36,7 +38,6 @@ export function FilterPanel({ filters, update, geolocation, works, makes }: {
   return (
     <div className="grid gap-8">
       <GeoFields
-        key={filters.geo ? `${filters.geo.latitude},${filters.geo.longitude}` : "none"}
         geo={filters.geo}
         geolocation={geolocation}
         onChange={(geo) => update({ geo })}
@@ -75,7 +76,7 @@ export function FilterPanel({ filters, update, geolocation, works, makes }: {
         dictionary={makes}
         groups={SINGLE_GROUP}
         selected={filters.makes}
-        onToggle={(slug) => update({ makes: toggleValue(filters.makes, slug) })}
+        onToggle={(slug) => update(toggleMake(filters, slug, understood))}
       />
       <FilterOptions
         title="Виды работ"
@@ -84,7 +85,7 @@ export function FilterPanel({ filters, update, geolocation, works, makes }: {
         dictionary={works}
         groups={WORK_GROUPS}
         selected={filters.tags}
-        onToggle={(slug) => update({ tags: toggleValue(filters.tags, slug) })}
+        onToggle={(slug) => update(toggleWork(filters, slug, understood))}
       />
     </div>
   );

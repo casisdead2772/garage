@@ -110,6 +110,17 @@ CREATE TABLE work_order_documents (
     UNIQUE (work_order_id, work_order_version, format)
 );
 
+-- A link for a customer without an account. The token itself is never stored.
+CREATE TABLE work_order_shares (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    work_order_id uuid NOT NULL REFERENCES work_orders(id) ON DELETE CASCADE,
+    token_hash bytea NOT NULL UNIQUE CHECK (octet_length(token_hash) = 32),
+    expires_at timestamptz NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX work_order_shares_order_idx ON work_order_shares (work_order_id);
+
 CREATE TABLE visits (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     auto_service_point_id uuid NOT NULL REFERENCES auto_service_points(id) ON DELETE RESTRICT,

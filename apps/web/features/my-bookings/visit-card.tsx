@@ -61,6 +61,9 @@ export function VisitCard({ visit, now, large = false }: { visit: Visit; now: nu
   if (item.service_id) repeat.set("service_id", item.service_id);
   if (item.garage_vehicle_id) repeat.set("vehicle_id", item.garage_vehicle_id);
 
+  const record = new URLSearchParams({ record: item.service_name || item.comment || "Ремонт", on: zonedDateKey(visit.startsAt, timeZone), at: item.service_point_name });
+  if (item.garage_vehicle_id) record.set("vehicle", item.garage_vehicle_id);
+
   return (
     <article className={cn("flex min-w-0 flex-col rounded-2xl border border-line bg-white p-4 sm:p-5", large && "border-brand/30 sm:p-7", isProposal && "border-warning/40")}>
       <div className="flex items-start gap-3 sm:gap-4">
@@ -90,7 +93,7 @@ export function VisitCard({ visit, now, large = false }: { visit: Visit; now: nu
       {error && !moving && <Alert className="mt-4">{error}</Alert>}
 
       <div className="mt-auto flex flex-wrap gap-2 pt-4">
-        {item.status === "completed" && <VisitReportLink visitId={item.id} />}
+        {item.status === "completed" && <VisitReportLink visitId={item.id} recordHref={`/garage?${record}`} />}
         {isProposal && !isPast && (
           <Button size="sm" className="min-h-11" loading={pendingAction === "accept"} disabled={mutation.isPending} onClick={() => mutation.mutate({ type: "accept" })}>Согласиться</Button>
         )}

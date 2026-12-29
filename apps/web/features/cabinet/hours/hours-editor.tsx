@@ -1,7 +1,7 @@
 "use client";
 
 import { CalendarClock, Eraser, Plus, X } from "lucide-react";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { OPENING_HOURS_DAY_LABELS, OPENING_HOURS_WEEKDAYS } from "@/app/components/opening-hours";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -25,8 +25,15 @@ import {
 
 const noteClass = "text-sm leading-6 text-muted";
 
-function DayRow({ weekday, intervals, tail, forCard, error, details, onChange, onCopy }: {
+/** One row for days with the same hours. The night shift of the previous day is told apart day by day. */
+const WORK_DAYS: OpeningHoursWeekday[] = [0, 1, 2, 3, 4];
+
+const sameIntervals = (left: HoursInterval[], right: HoursInterval[]) => left.length === right.length
+  && left.every((item, index) => item.opens === right[index].opens && item.closes === right[index].closes);
+
+function DayRow({ weekday, name, intervals, tail, forCard, error, details, onChange, onCopy }: {
   weekday: OpeningHoursWeekday;
+  name?: string;
   intervals: HoursInterval[];
   tail: string | null;
   /** Explains how the public card shows a day off after a night shift. */
@@ -34,9 +41,9 @@ function DayRow({ weekday, intervals, tail, forCard, error, details, onChange, o
   error: string | undefined;
   details?: ReactNode;
   onChange: (intervals: HoursInterval[]) => void;
-  onCopy: (targets: ReadonlySet<OpeningHoursWeekday>) => void;
+  onCopy?: (targets: ReadonlySet<OpeningHoursWeekday>) => void;
 }) {
-  const label = OPENING_HOURS_DAY_LABELS[weekday];
+  const label = name ?? OPENING_HOURS_DAY_LABELS[weekday];
   const closed = intervals.length === 0;
 
   function setTime(id: number, patch: Partial<Pick<HoursInterval, "opens" | "closes">>) {
@@ -55,7 +62,7 @@ function DayRow({ weekday, intervals, tail, forCard, error, details, onChange, o
           />
           Выходной
         </label>
-        <CopyDayDialog source={weekday} onCopy={onCopy} />
+        {onCopy && <CopyDayDialog source={weekday} onCopy={onCopy} />}
       </div>
       {!closed && (
         <div className="mt-2 grid gap-2 lg:mt-0 lg:flex lg:flex-wrap lg:items-center">
@@ -94,9 +101,23 @@ export function WeekEditor({ days, errors, forCard = false, renderDetails, onCha
   renderDetails?: (weekday: OpeningHoursWeekday) => ReactNode;
   onChange: (days: HoursDays) => void;
 }) {
+  const [separate, setSeparate] = useState(false);
+  const canGroup = WORK_DAYS.every((day) => sameIntervals(days[day], days[0]));
+  const grouped = canGroup && !separate;
   return (
     <div className="grid gap-2">
-      {OPENING_HOURS_WEEKDAYS.map((weekday) => (
+      {grouped && (
+        <DayRow
+          weekday={0}
+          name="Пн–Пт"
+          intervals={days[0]}
+          tail={null}
+          forCard={forCard}
+          error={WORK_DAYS.map((day) => errors[day]).find(Boolean)}
+          onChange={(intervals) => onChange({ ...days, ...Object.fromEntries(WORK_DAYS.map((day) => [day, intervals])) })}
+        />
+      )}
+      {OPENING_HOURS_WEEKDAYS.filter((weekday) => !grouped || !WORK_DAYS.includes(weekday)).map((weekday) => (
         <DayRow
           key={weekday}
           weekday={weekday}
@@ -109,6 +130,7 @@ export function WeekEditor({ days, errors, forCard = false, renderDetails, onCha
           onCopy={(targets) => onChange(copyDay(days, weekday, targets))}
         />
       ))}
+      {canGroup && <Button variant="ghost" size="sm" className="min-h-11 w-fit text-brand" onClick={() => setSeparate(!separate)}>{separate ? "Свернуть одинаковые дни" : "Настроить каждый день"}</Button>}
     </div>
   );
 }

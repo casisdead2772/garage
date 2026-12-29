@@ -38,13 +38,17 @@ func (h *Handler) Register(e *echo.Echo, requireAuth echo.MiddlewareFunc) {
 	point.PUT("/:id", h.Save)
 	point.DELETE("/:id", h.DeleteDraft)
 	point.POST("/:id/send", h.Send)
+	point.POST("/:id/share", h.Share)
 	point.POST("/:id/photos", h.AddPhoto)
 	point.GET("/:id/photos/:photo_id", h.GetPhoto)
 	point.DELETE("/:id/photos/:photo_id", h.DeletePhoto)
 	point.POST("/:id/photos/:photo_id/recognize", h.Recognize)
 
+	e.GET("/api/v1/shared-work-report", h.GetShared)
+
 	my := e.Group("/api/v1/my/work-reports", requireAuth)
 	my.GET("", h.ListMine)
+	my.POST("/claim", h.Claim)
 	my.GET("/:id", h.GetMine)
 	my.GET("/:id/photos/:photo_id", h.GetMyPhoto)
 	my.POST("/:id/accept", h.Accept)

@@ -27,7 +27,7 @@ export type Interpretation = {
   open_today?: boolean;
 };
 
-export type MatchedOffer = Pick<ServicePrice, "price_kind" | "price_minor" | "price_to_minor" | "currency"> & {
+export type MatchedOffer = ServicePrice & {
   id: string;
   name: string;
   duration_minutes: number;
@@ -35,7 +35,7 @@ export type MatchedOffer = Pick<ServicePrice, "price_kind" | "price_minor" | "pr
 
 export type LimitingParameter =
   | "open_now" | "radius" | "price_category" | "category" | "make" | "tag"
-  | "has_website" | "has_phone" | "has_address" | "exclude_duplicates";
+  | "has_phone" | "bookable" | "free_on" | "area";
 
 export type CatalogItem = AutoServicePointListItem & { matched_offers: MatchedOffer[]; day_booking?: boolean };
 

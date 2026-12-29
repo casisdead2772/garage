@@ -24,7 +24,7 @@ export function DayPicker({ days, value, timeZone, error, disabled, emptyDescrip
   return (
     <fieldset className="min-w-0" disabled={disabled}>
       <legend className="text-sm font-semibold text-ink">Когда привезёте машину</legend>
-      <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3" data-field="day">
+      <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4" data-field="day">
         {days.map((day) => {
           const { weekday, date } = formatDay(day.starts_at, timeZone);
           return (

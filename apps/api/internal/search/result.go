@@ -59,6 +59,8 @@ type MatchedOffer struct {
 	PriceMinor      *int64 `json:"price_minor"`
 	PriceToMinor    *int64 `json:"price_to_minor"`
 	Currency        string `json:"currency"`
+	PriceIncludes   string `json:"price_includes"`
+	PriceConditions string `json:"price_conditions"`
 }
 
 type Page struct {

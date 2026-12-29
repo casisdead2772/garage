@@ -38,15 +38,22 @@ func (s *service) PutBookingSchedule(ctx context.Context, userID, pointID string
 		if input.BookingResourceID != "" && !strings.EqualFold(input.BookingResourceID, resourceID) {
 			return notFound("Main booking resource not found")
 		}
-		if err := deleteBookingHours(ctx, tx, pointID, resourceID); err != nil {
+		posts, err := setPosts(ctx, tx, pointID, resourceID, input.Posts)
+		if err != nil {
 			return err
 		}
-		for _, rule := range input.Rules {
-			if rule.IsClosed {
-				continue
+		// Every post works the same hours.
+		for _, post := range posts {
+			if err := deleteBookingHours(ctx, tx, pointID, post); err != nil {
+				return err
 			}
-			if err := insertLocalBookingWeeklySchedule(ctx, tx, resourceID, rule, input.TimeZone, input.SlotDurationMinutes); err != nil {
-				return mapLocalScheduleWriteError("insert local booking weekly schedule", err)
+			for _, rule := range input.Rules {
+				if rule.IsClosed {
+					continue
+				}
+				if err := insertLocalBookingWeeklySchedule(ctx, tx, post, rule, input.TimeZone, input.SlotDurationMinutes); err != nil {
+					return mapLocalScheduleWriteError("insert local booking weekly schedule", err)
+				}
 			}
 		}
 		if err := saveLocalBookingScheduleSettings(ctx, tx, resourceID, input.TimeZone, input.SlotDurationMinutes); err != nil {

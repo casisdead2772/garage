@@ -25,7 +25,7 @@ export function groupSlotsByPeriod(slots: BookingSlot[], timeZone: string): { la
   const hour = (slot: BookingSlot) => Number(formatTime(slot.starts_at, timeZone).slice(0, 2));
   return [
     { label: "Утро", slots: slots.filter((slot) => hour(slot) < 12) },
-    { label: "День", slots: slots.filter((slot) => hour(slot) >= 12 && hour(slot) < 18) },
+    { label: "Днём", slots: slots.filter((slot) => hour(slot) >= 12 && hour(slot) < 18) },
     { label: "Вечер", slots: slots.filter((slot) => hour(slot) >= 18) },
   ].filter((period) => period.slots.length > 0);
 }

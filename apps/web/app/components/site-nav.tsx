@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Bell, CalendarDays, CarFront, CircleUserRound, Search, Store, type LucideIcon } from "lucide-react";
+import { Bell, CalendarDays, CarFront, CircleUserRound, Heart, Search, Store, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useState } from "react";
@@ -20,15 +20,19 @@ const DRIVER_ITEMS: NavItem[] = [
   { href: "/bookings", label: "Записи", icon: CalendarDays, active: (path) => path.startsWith("/bookings") || /^\/services\/[^/]+\/booking$/.test(path) },
 ];
 
-const CABINET_ITEMS = [
-  { href: "/cabinet", label: "Сегодня" },
-  { href: "/cabinet/bookings", label: "Записи" },
-  { href: "/cabinet/reports", label: "Отчёты" },
-  { href: "/cabinet/card", label: "Карточка" },
-  { href: "/cabinet/offers", label: "Услуги и цены" },
-  { href: "/cabinet/hours", label: "График" },
-  { href: "/cabinet/access", label: "Доступ" },
-  { href: "/cabinet/notifications", label: "Уведомления" },
+const CABINET_SECTIONS = [
+  { label: "Сегодня", pages: [{ href: "/cabinet", label: "Сегодня" }] },
+  { label: "Записи", pages: [{ href: "/cabinet/bookings", label: "Записи клиентов" }, { href: "/cabinet/reports", label: "Отчёты" }] },
+  {
+    label: "Сервис",
+    pages: [
+      { href: "/cabinet/card", label: "Карточка" },
+      { href: "/cabinet/offers", label: "Услуги и цены" },
+      { href: "/cabinet/hours", label: "График" },
+      { href: "/cabinet/access", label: "Доступ" },
+      { href: "/cabinet/notifications", label: "Уведомления" },
+    ],
+  },
 ];
 
 const menuLink = "flex min-h-12 items-center gap-3 rounded-xl px-3 text-base font-medium text-ink no-underline transition hover:bg-canvas";
@@ -57,6 +61,7 @@ function ProfileMenu({ phone }: { phone: string }) {
         {DRIVER_ITEMS.map(({ href, label, icon: Icon }) => (
           <Link className={cn(menuLink, "lg:hidden")} href={href} onClick={close} key={href}><Icon className="size-5" aria-hidden="true" />{label}</Link>
         ))}
+        <Link className={menuLink} href="/favorites" onClick={close}><Heart className="size-5" aria-hidden="true" />Избранное</Link>
         <Link className={menuLink} href="/notifications" onClick={close}><Bell className="size-5" aria-hidden="true" />Уведомления</Link>
         <Link className={menuLink} href={connect ? "/cabinet/connect" : "/cabinet"} onClick={close}>
           <Store className="size-5" aria-hidden="true" />{connect ? "Подключить сервис" : "Мои сервисы"}
@@ -72,7 +77,7 @@ function LoginLink() {
   const search = useSearchParams().toString();
   if (pathname === "/login") return null;
   const next = search ? `${pathname}?${search}` : pathname;
-  return <Button asChild size="sm" className="min-h-11"><Link href={`/login?next=${encodeURIComponent(next)}`}>Войти</Link></Button>;
+  return <Button asChild size="sm" variant="secondary"><Link href={`/login?next=${encodeURIComponent(next)}`}>Войти</Link></Button>;
 }
 
 /** `phone` is null for a visitor who has not signed in. */
@@ -107,28 +112,44 @@ export default function SiteNav({ phone }: { phone: string | null }) {
   );
 }
 
-/** Second row of the header inside the cabinet. Keeps the chosen service. */
+/** Three sections of the cabinet and, where there are several, the pages of the open one. Keeps the chosen service. */
 export function CabinetNav() {
   const pathname = usePathname();
   const pointId = useSearchParams().get("point_id");
-  if (!CABINET_ITEMS.some(({ href }) => href === pathname)) return null;
+  const section = CABINET_SECTIONS.find(({ pages }) => pages.some(({ href }) => href === pathname));
+  if (!section) return null;
   const search = pointId ? `?point_id=${encodeURIComponent(pointId)}` : "";
+  const row = "relative mx-auto flex w-full max-w-[1376px] gap-1 overflow-x-auto px-2 sm:px-4 lg:px-6";
   return (
     <nav className="border-t border-line" aria-label="Кабинет сервиса">
-      <div className="relative mx-auto flex w-full max-w-[1376px] gap-1 overflow-x-auto px-2 sm:px-4 lg:px-6">
-        {CABINET_ITEMS.map(({ href, label }) => (
+      <div className={row}>
+        {CABINET_SECTIONS.map(({ label, pages }) => (
           <Link
-            key={href}
-            href={href + search}
-            // On phones the row scrolls; the open page must stay in view.
-            ref={pathname === href ? (node) => { if (node?.parentElement) node.parentElement.scrollLeft = node.offsetLeft - 40; } : undefined}
-            aria-current={pathname === href ? "page" : undefined}
-            className={cn("inline-flex min-h-12 shrink-0 items-center border-b-2 border-transparent px-2.5 text-sm font-medium text-muted no-underline transition hover:text-ink sm:px-3", pathname === href && "border-brand font-semibold text-brand-dark")}
+            key={label}
+            href={pages[0].href + search}
+            aria-current={section.label === label ? "true" : undefined}
+            className={cn("inline-flex min-h-12 shrink-0 items-center border-b-2 border-transparent px-3 text-sm font-medium text-muted no-underline transition hover:text-ink", section.label === label && "border-brand font-semibold text-brand-dark")}
           >
             {label}
           </Link>
         ))}
       </div>
+      {section.pages.length > 1 && (
+        <div className={cn(row, "border-t border-line py-1")}>
+          {section.pages.map(({ href, label }) => (
+            <Link
+              key={href}
+              href={href + search}
+              // On phones the row scrolls; the open page must stay in view.
+              ref={pathname === href ? (node) => { if (node?.parentElement) node.parentElement.scrollLeft = node.offsetLeft - 40; } : undefined}
+              aria-current={pathname === href ? "page" : undefined}
+              className={cn("inline-flex min-h-11 shrink-0 items-center rounded-lg px-3 text-sm font-medium text-muted no-underline transition hover:text-ink", pathname === href && "bg-brand-soft font-semibold text-brand-dark")}
+            >
+              {label}
+            </Link>
+          ))}
+        </div>
+      )}
     </nav>
   );
 }

@@ -5,9 +5,7 @@ import { BadgeCheck, Fuel, Pencil, Plus, Wrench } from "lucide-react";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/states";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { formatConsumption, formatDate, formatLiters, formatMoney, formatOdometer, type GarageFile } from "@/lib/garage";
 import type { CostSummary } from "./costs";
 import type { SectionProps } from "./editor";
@@ -15,22 +13,7 @@ import { FileLink } from "./files-field";
 
 const PAGE_SIZE = 10;
 
-export function RecordsSection({ vehicle, costs, onEdit }: SectionProps & { costs: CostSummary }) {
-  return (
-    <Card>
-      <Tabs defaultValue="history">
-        <TabsList className="w-full sm:w-auto" aria-label="Записи по автомобилю">
-          <TabsTrigger value="history">Работы ({vehicle.entries.length})</TabsTrigger>
-          <TabsTrigger value="fuel">Заправки ({vehicle.fuel_entries.length})</TabsTrigger>
-        </TabsList>
-        <TabsContent className="mt-5" value="history"><History vehicle={vehicle} onEdit={onEdit} /></TabsContent>
-        <TabsContent className="mt-5" value="fuel"><FuelLog vehicle={vehicle} costs={costs} onEdit={onEdit} /></TabsContent>
-      </Tabs>
-    </Card>
-  );
-}
-
-function History({ vehicle, onEdit }: SectionProps) {
+export function WorkHistory({ vehicle, onEdit }: SectionProps) {
   const add = () => onEdit({ kind: "entry", vehicle });
   if (vehicle.entries.length === 0) {
     return <EmptyState icon={<Wrench className="size-6" />} title="Работ пока нет" description="Запишите последнее ТО или ремонт: дату, пробег и цену." action={<Button onClick={add}>Записать работу</Button>} />;
@@ -62,7 +45,7 @@ function History({ vehicle, onEdit }: SectionProps) {
   );
 }
 
-function FuelLog({ vehicle, costs, onEdit }: SectionProps & { costs: CostSummary }) {
+export function FuelLog({ vehicle, costs, onEdit }: SectionProps & { costs: CostSummary }) {
   const add = () => onEdit({ kind: "fuel", vehicle });
   const stats = vehicle.fuel_stats;
   if (vehicle.fuel_entries.length === 0) {

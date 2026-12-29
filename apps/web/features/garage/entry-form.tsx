@@ -8,6 +8,7 @@ import { Select } from "@/components/ui/select";
 import { todayInRegion, type GarageVehicleDetail, type MaintenanceEntry, type MaintenanceEntryInput, type MaintenanceReminder } from "@/lib/garage";
 import { useDelete, useRecordSave, useVehicle } from "./api";
 import { useWorks, type DictionaryWork } from "./dictionary";
+import type { VisitRecord } from "./editor";
 import { FilesField } from "./files-field";
 import { FormDialog } from "./form-dialog";
 import { WorkField } from "./work-field";
@@ -15,11 +16,13 @@ import { inputToMinor, minorToInput, optionalNumber, useDraft } from "./use-draf
 
 const NEW_REMINDER = "new";
 
-export function EntryForm({ vehicle, entry, completed, onSaved, onClose }: {
+export function EntryForm({ vehicle, entry, completed, visit, onSaved, onClose }: {
   vehicle: GarageVehicleDetail;
   entry?: MaintenanceEntry;
   /** The reminder whose work has just been done; it prefills a new entry. */
   completed?: MaintenanceReminder;
+  /** A visit booked here; it prefills a new entry. */
+  visit?: VisitRecord;
   onSaved: () => void;
   onClose: () => void;
 }) {
@@ -30,11 +33,11 @@ export function EntryForm({ vehicle, entry, completed, onSaved, onClose }: {
     const linked = completed ?? vehicle.reminders.find((item) => item.id === entry?.reminder_id);
     return {
       workId: (entry ?? completed)?.work_tag_id ?? "",
-      title: entry?.title ?? completed?.title ?? "",
-      performedOn: entry?.performed_on ?? today,
+      title: entry?.title ?? completed?.title ?? visit?.title ?? "",
+      performedOn: entry?.performed_on ?? visit?.performedOn ?? today,
       odometer: (entry ? entry.odometer_km : vehicle.current_odometer_km)?.toString() ?? "",
       cost: minorToInput(entry?.cost_minor),
-      notes: entry?.notes ?? "",
+      notes: entry?.notes ?? visit?.notes ?? "",
       reminder: entry?.reminder_id ?? completed?.id ?? "",
       repeatKm: linked?.repeat_every_km?.toString() ?? "",
       repeatMonths: linked?.repeat_every_months?.toString() ?? "",

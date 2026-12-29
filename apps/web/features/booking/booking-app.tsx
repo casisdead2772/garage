@@ -4,7 +4,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { CalendarX, Phone } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, SectionHeader } from "@/components/ui/card";
@@ -16,12 +16,14 @@ import { errorText } from "@/lib/api-client";
 import { isBookable, phoneHref, type AutoServicePoint } from "@/lib/auto-service-points";
 import { addMinutesToInput, formatDropOff, parseZonedInterval, resolveTimeZone } from "@/lib/booking-time";
 import { OTHER_WORK_LABEL, type BookingDay, type BookingSlot } from "@/lib/bookings";
+import { fullPhone, isValidPhone } from "@/lib/phone";
 import { formatOfferDuration, formatOfferPrice } from "@/lib/service-offers";
 import { createBooking, createBookingRequest, fetchBookingServices, fetchGarageVehicles, fetchSlots, type BookingInput, type BookingRequestInput } from "./api";
 import { BookingSuccess, type CreatedBooking } from "./booking-success";
 import { BookingTimeText } from "./booking-time-text";
 import { DayPicker } from "./day-picker";
-import { isSlotGone, isValidPhone, needsLogin, submitErrorText, type BookingErrors, type BookingField, type BookingMode } from "./form";
+import { readDraft, saveDraft } from "./draft-storage";
+import { isSlotGone, needsLogin, submitErrorText, type BookingErrors, type BookingField, type BookingMode } from "./form";
 import { LoginDialog } from "./login-dialog";
 import { OTHER_WORK, ServicePicker } from "./service-picker";
 import { SlotPanel, useSlots } from "./slot-panel";
@@ -40,12 +42,15 @@ async function submitBooking({ mode, input }: Submission): Promise<CreatedBookin
 
 export type BookingContact = { name: string; phone: string };
 
-export function BookingApp({ point, contact, initialServiceId = "", initialVehicleId = "" }: {
+export function BookingApp({ point, contact, initialServiceId = "", initialVehicleId = "", initialStartsAt = "", initialDate = "" }: {
   point: AutoServicePoint;
   /** The signed-in user, or null for a guest. */
   contact: BookingContact | null;
   initialServiceId?: string;
   initialVehicleId?: string;
+  /** The nearest time or day offered in the catalog. */
+  initialStartsAt?: string;
+  initialDate?: string;
 }) {
   const router = useRouter();
   const slotsEnabled = point.online_booking === "slots" || point.online_booking === "both";
@@ -57,10 +62,14 @@ export function BookingApp({ point, contact, initialServiceId = "", initialVehic
     ...(requestEnabled ? [{ value: "request" as const, label: "Своё время" }] : []),
   ];
 
-  const [mode, setMode] = useState<BookingMode>(modes[0]?.value ?? "request");
+  const [mode, setMode] = useState<BookingMode>(
+    initialStartsAt && slotsEnabled ? "slots" : initialDate && point.day_booking ? "day" : modes[0]?.value ?? "request",
+  );
   const [chosenServiceId, setChosenServiceId] = useState(initialServiceId);
-  const [slot, setSlot] = useState<BookingSlot | null>(null);
-  const [day, setDay] = useState<BookingDay | null>(null);
+  // undefined: not touched yet, so the time from the link is offered while it is free.
+  const [chosenSlot, setSlot] = useState<BookingSlot | null | undefined>(undefined);
+  const [chosenDay, setDay] = useState<BookingDay | null | undefined>(undefined);
+  const timeRef = useRef<HTMLDivElement>(null);
   const [startsAt, setStartsAt] = useState("");
   const [name, setName] = useState(contact?.name ?? "");
   const [phone, setPhone] = useState(contact?.phone ?? "");
@@ -95,6 +104,9 @@ export function BookingApp({ point, contact, initialServiceId = "", initialVehic
     fetchPage: (from) => fetchSlots(point.id, service?.id ?? "", from),
     enabled: slotsEnabled && minutes !== null,
   });
+  const slot = chosenSlot !== undefined ? chosenSlot
+    : slotsQuery.data?.pages.flatMap((page) => page.items).find((item) => Date.parse(item.starts_at) === Date.parse(initialStartsAt)) ?? null;
+  const day = chosenDay !== undefined ? chosenDay : servicesQuery.data?.days.find((item) => item.date === initialDate) ?? null;
   const vehiclesQuery = useQuery({
     queryKey: ["booking", "garage-vehicles"],
     queryFn: fetchGarageVehicles,
@@ -110,6 +122,7 @@ export function BookingApp({ point, contact, initialServiceId = "", initialVehic
         return;
       }
       if (submitted.mode === "request" || !isSlotGone(error)) return;
+      timeRef.current?.scrollIntoView({ block: "start" });
       if (submitted.mode === "day") {
         setDay(null);
         await servicesQuery.refetch();
@@ -119,6 +132,25 @@ export function BookingApp({ point, contact, initialServiceId = "", initialVehic
       await slotsQuery.refetch();
     },
   });
+
+  // Read after hydration: the server does not have it.
+  useEffect(() => {
+    const draft = readDraft(point.id);
+    if (!draft) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- restoring from an external store once
+    if (!initialServiceId) setChosenServiceId(draft.serviceId);
+    if (draft.name) setName(draft.name);
+    if (draft.phone) setPhone(draft.phone);
+    setComment(draft.comment);
+    if (draft.vehicle && !initialVehicleId) setVehicleDraft(draft.vehicle);
+  }, [point.id, initialServiceId, initialVehicleId]);
+
+  const sent = submission.isSuccess;
+  const touched = Boolean(comment || vehicleDraft || chosenServiceId !== initialServiceId || name !== (contact?.name ?? "") || phone !== (contact?.phone ?? ""));
+  useEffect(() => {
+    if (sent) saveDraft(point.id, null);
+    else if (touched) saveDraft(point.id, { serviceId: chosenServiceId, name, phone, comment, vehicle: vehicleDraft });
+  }, [point.id, sent, touched, chosenServiceId, name, phone, comment, vehicleDraft]);
 
   if (!isBookable(point)) {
     return (
@@ -158,9 +190,9 @@ export function BookingApp({ point, contact, initialServiceId = "", initialVehic
       : null;
     if (mode === "day" && !day) nextErrors.day = "Выберите день";
     if (mode === "slots" && minutes !== null && !slot) nextErrors.slot = "Выберите время";
-    if (interval && !interval.ok) nextErrors.startsAt = interval.message;
+    if (interval && !interval.ok) nextErrors.startsAt = startsAt ? interval.message : "Выберите дату и время";
     if (!name.trim()) nextErrors.name = "Укажите имя";
-    if (!isValidPhone(phone)) nextErrors.phone = `Укажите номер с кодом страны, например ${appConfig.regional.phoneExample}`;
+    if (!isValidPhone(phone)) nextErrors.phone = `Проверьте номер, например ${appConfig.regional.phoneExample}`;
     if (isOther && !comment.trim()) nextErrors.comment = "Опишите, что нужно сделать";
     setErrors(nextErrors);
 
@@ -180,7 +212,7 @@ export function BookingApp({ point, contact, initialServiceId = "", initialVehic
       auto_service_point_id: point.id,
       service_id: service?.id ?? "",
       customer_name: name.trim(),
-      customer_phone: phone.trim(),
+      customer_phone: fullPhone(phone),
       ...vehicleFields(vehicle),
       comment: comment.trim(),
     };
@@ -281,10 +313,17 @@ export function BookingApp({ point, contact, initialServiceId = "", initialVehic
     </>
   );
 
+  const gone = submission.isError && submission.variables.mode !== "request" && isSlotGone(submission.error);
+  // Still pressable: it shows which fields are missing.
+  const submitLabel = minutes === null ? "Выберите услугу"
+    : mode === "request" ? "Отправить заявку"
+      : mode === "day" ? day ? "Записаться" : "Выберите день"
+        : slot ? "Записаться" : "Выберите время";
+
   const panels: Record<BookingMode, ReactNode> = { day: dayPanel, slots: slotPanel, request: requestPanel };
 
   return (
-    <form className="mt-7 grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]" onSubmit={submit} noValidate>
+    <form className="mt-7 grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_22.5rem]" onSubmit={submit} noValidate>
       <div className="grid min-w-0 gap-5">
         <Card>
           <SectionHeader title="1. Услуга" />
@@ -307,8 +346,10 @@ export function BookingApp({ point, contact, initialServiceId = "", initialVehic
           </div>
         </Card>
 
+        <div ref={timeRef} className="min-w-0 scroll-mt-24">
         <Card>
-          <SectionHeader title={point.day_booking ? "2. День и время" : "2. Время"} description={`Время сервиса: ${timeZone}`} />
+          <SectionHeader title={point.day_booking ? "2. День и время" : "2. Время"} description={timeZone === appConfig.regional.timeZone ? undefined : `Время сервиса: ${timeZone}`} />
+          {gone && <Alert className="mt-4">{submitErrorText(submission.error, submission.variables.mode)}</Alert>}
           <div className="mt-4 min-w-0">
             {modes.length > 1 ? (
               <Tabs value={mode} onValueChange={(value) => { setMode(value as BookingMode); submission.reset(); }}>
@@ -320,6 +361,7 @@ export function BookingApp({ point, contact, initialServiceId = "", initialVehic
             ) : panels[mode]}
           </div>
         </Card>
+        </div>
 
         <Card>
           <SectionHeader title="3. Автомобиль и контакты" />
@@ -356,9 +398,9 @@ export function BookingApp({ point, contact, initialServiceId = "", initialVehic
             : mode === "day" && day
               ? <p className="font-semibold leading-6">{formatDropOff(day.starts_at, day.drop_off_until, timeZone)}</p>
               : <p className="text-muted">{mode === "day" ? "День не выбран" : "Время не выбрано"}</p>}
-          {submission.isError && !needsLogin(submission.error) && <Alert>{submitErrorText(submission.error, submission.variables.mode)}</Alert>}
+          {submission.isError && !gone && !needsLogin(submission.error) && <Alert>{submitErrorText(submission.error, submission.variables.mode)}</Alert>}
           <Button type="submit" block loading={busy} disabled={!servicesQuery.data || (mode === "slots" && slotsQuery.isFetching) || (mode === "day" && servicesQuery.isFetching)}>
-            {mode === "request" ? "Отправить заявку" : "Записаться"}
+            {submitLabel}
           </Button>
           {!signedIn && <p className="text-xs leading-5 text-muted">После нажатия подтвердите номер кодом. Всё введённое сохранится.</p>}
         </div>

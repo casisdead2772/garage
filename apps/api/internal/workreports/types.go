@@ -210,11 +210,14 @@ func (input *customerInput) normalize() error {
 	if input.CustomerName == "" || length(input.CustomerName) > 200 {
 		return badRequest("customer_name must contain between 1 and 200 characters")
 	}
-	phone, err := phonenumber.Normalize(input.CustomerPhone)
-	if err != nil {
-		return badRequest("customer_phone must use international E.164 format")
+	// A customer without a phone gets the report by a link.
+	if input.CustomerPhone = strings.TrimSpace(input.CustomerPhone); input.CustomerPhone != "" {
+		phone, err := phonenumber.Normalize(input.CustomerPhone)
+		if err != nil {
+			return badRequest("customer_phone must use international E.164 format")
+		}
+		input.CustomerPhone = phone
 	}
-	input.CustomerPhone = phone
 	if length(input.VehicleDescription) > 500 || length(input.VehiclePlate) > 32 {
 		return badRequest("vehicle_description or vehicle_plate is too long")
 	}

@@ -6,7 +6,7 @@ import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { appConfig } from "@/config/app";
 import { displayName } from "@/lib/auto-service-points";
-import { MARKER_COLORS, MAX_FIT_ZOOM, ORIGIN_COLOR, SELECTED_ZOOM, type ServicesMapProps } from "./map-types";
+import { MARKER_COLOR, MAX_FIT_ZOOM, ORIGIN_COLOR, SELECTED_ZOOM, markerPrice, type ServicesMapProps } from "./map-types";
 
 /** Smaller spans would make Yandex zoom in to the maximum. */
 const MIN_FIT_SPAN_DEGREES = 0.02;
@@ -52,7 +52,7 @@ function fitLocation(points: ServicesMapProps["points"]) {
 function markerElement(color: string, label: string, onClick: () => void): HTMLButtonElement {
   const element = document.createElement("button");
   element.type = "button";
-  element.className = "block size-[22px] -translate-x-1/2 -translate-y-1/2 cursor-pointer rounded-full border-[3px] border-white p-0 shadow-md transition-transform after:absolute after:-inset-2.5 aria-pressed:z-10 aria-pressed:scale-150";
+  element.className = "block size-[22px] -translate-x-1/2 -translate-y-1/2 cursor-pointer rounded-full border-[3px] border-white p-0 shadow-md transition-transform after:absolute after:-inset-2.5 aria-pressed:z-10 data-[hovered]:z-10 data-[hovered]:scale-125 aria-pressed:scale-150 aria-pressed:!bg-mark";
   element.style.backgroundColor = color;
   element.title = label;
   element.setAttribute("aria-label", label);
@@ -60,18 +60,24 @@ function markerElement(color: string, label: string, onClick: () => void): HTMLB
   return element;
 }
 
-export default function YandexMap({ apiKey, points, updating, fitKey, selected, selectionVersion, origin, onSelect, onUseOsm }: ServicesMapProps & {
+export default function YandexMap({ apiKey, points, updating, fitKey, initialPosition, selected, hoveredId, selectionVersion, origin, onSelect, onMove, onUseOsm }: ServicesMapProps & {
   apiKey: string;
   onUseOsm: () => void;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const markersRef = useRef<YMapMarker[]>([]);
   const elementsRef = useRef(new Map<string, HTMLButtonElement>());
-  const fittedRef = useRef<string | null>(null);
+  const fittedRef = useRef<string | null | undefined>(undefined);
+  const initialRef = useRef(initialPosition);
+  /** The choice that is already centred: new points must not pull the map back to it. */
+  const centredRef = useRef("");
+  const onMoveRef = useRef(onMove);
   const [map, setMap] = useState<YMap | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const selectedId = selected?.id ?? null;
+
+  useEffect(() => { onMoveRef.current = onMove; }, [onMove]);
 
   useEffect(() => {
     let cancelled = false;
@@ -81,13 +87,25 @@ export default function YandexMap({ apiKey, points, updating, fitKey, selected, 
     loadYandexMaps(apiKey)
       .then(() => {
         if (cancelled || !containerRef.current) return;
-        const { YMap, YMapDefaultSchemeLayer, YMapDefaultFeaturesLayer } = ymaps3;
-        const { latitude, longitude, zoom } = appConfig.regional.defaultMapCenter;
+        const { YMap, YMapDefaultSchemeLayer, YMapDefaultFeaturesLayer, YMapListener } = ymaps3;
+        const { latitude, longitude, zoom } = initialRef.current ?? appConfig.regional.defaultMapCenter;
         created = new YMap(
           containerRef.current,
           { location: { center: [longitude, latitude], zoom }, margin: [40, 40, 40, 40], showScaleInCopyrights: true },
           [new YMapDefaultSchemeLayer({}), new YMapDefaultFeaturesLayer({})],
         );
+        const shown = created;
+        created.addChild(new YMapListener({
+          // Only for the actions of the visitor.
+          onActionEnd: () => {
+            const [[west, north], [east, south]] = shown.bounds;
+            onMoveRef.current({
+              position: { longitude: shown.center[0], latitude: shown.center[1], zoom: Math.round(shown.zoom) },
+              area: { south: Math.min(south, north), north: Math.max(south, north), west, east },
+              byUser: true,
+            });
+          },
+        }));
         setMap(created);
       })
       .catch(() => {
@@ -98,7 +116,8 @@ export default function YandexMap({ apiKey, points, updating, fitKey, selected, 
       cancelled = true;
       created?.destroy();
       markersRef.current = [];
-      fittedRef.current = null;
+      fittedRef.current = undefined;
+      centredRef.current = "";
       elements.clear();
       setMap(null);
     };
@@ -123,13 +142,15 @@ export default function YandexMap({ apiKey, points, updating, fitKey, selected, 
       add(origin.longitude, origin.latitude, element);
     }
     for (const point of points) {
-      const element = markerElement(MARKER_COLORS[point.category], displayName(point), () => onSelect(point.id));
+      const element = markerElement(MARKER_COLOR, [displayName(point), markerPrice(point)].filter(Boolean).join(", "), () => onSelect(point.id));
       elementsRef.current.set(point.id, element);
       add(point.longitude, point.latitude, element);
     }
 
     if (fittedRef.current !== fitKey) {
+      const restored = fittedRef.current === undefined && initialRef.current !== null;
       fittedRef.current = fitKey;
+      if (restored || fitKey === null) return;
       if (points.length > 0) map.setLocation(fitLocation(points));
       else if (origin) map.setLocation({ center: [origin.longitude, origin.latitude], zoom: MAX_FIT_ZOOM });
     }
@@ -143,7 +164,17 @@ export default function YandexMap({ apiKey, points, updating, fitKey, selected, 
   }, [map, selectedId, points, updating]);
 
   useEffect(() => {
-    if (!map || !selected || updating) return;
+    if (!map || !hoveredId || updating) return;
+    const element = elementsRef.current.get(hoveredId);
+    element?.setAttribute("data-hovered", "");
+    return () => element?.removeAttribute("data-hovered");
+  }, [map, hoveredId, points, updating]);
+
+  useEffect(() => {
+    if (!map || !selected || updating || selectionVersion === 0 && initialRef.current) return;
+    const choice = `${selected.id}:${selectionVersion}`;
+    if (centredRef.current === choice) return;
+    centredRef.current = choice;
     map.setLocation({ center: [selected.longitude, selected.latitude], zoom: Math.max(map.zoom, SELECTED_ZOOM), duration: 300 });
   }, [map, selected, selectionVersion, updating]);
 

@@ -6,6 +6,26 @@ type RadiusFilter struct {
 	RadiusMeters float64
 }
 
+// Bounds is the part of the map the customer looks at.
+type Bounds struct {
+	South float64 `json:"south"`
+	West  float64 `json:"west"`
+	North float64 `json:"north"`
+	East  float64 `json:"east"`
+}
+
+// Orders of results. The default one is by relevance and quality.
+const (
+	SortDistance = "distance"
+	SortSoon     = "soon"
+)
+
+// Days for FreeOn besides a date. They are local for every service.
+const (
+	DayToday    = "today"
+	DayTomorrow = "tomorrow"
+)
+
 // Query is a search request: the text as typed and the filters chosen in the interface.
 type Query struct {
 	Text              string
@@ -18,7 +38,15 @@ type Query struct {
 	HasAddress        bool
 	ExcludeDuplicates bool
 	OpenNow           bool
-	Radius            *RadiusFilter
+	// Bookable leaves only services that accept bookings online.
+	Bookable bool
+	// IDs limits the search to these services, for the list of favourites.
+	IDs    []string
+	Radius *RadiusFilter
+	Area   *Bounds
+	// FreeOn asks for free time on a day: DayToday, DayTomorrow or a date as YYYY-MM-DD.
+	FreeOn string
+	Sort   string
 	// CarMake is the make of the customer's car as free text. It raises matching services and hides nothing.
 	CarMake    string
 	Limit      int
@@ -58,6 +86,12 @@ type AreaGroup struct {
 	Mention string
 }
 
+// SoonTime is the first free time of a service in minutes since the epoch.
+type SoonTime struct {
+	ID      string
+	Minutes int64
+}
+
 // Plan is the understood text. All conditions are required together, except Name: a service whose
 // name contains the whole query is always a result.
 type Plan struct {
@@ -69,8 +103,12 @@ type Plan struct {
 	Hours      []string
 	// Today asks for free time today. FreeIDs are the services that have it, found by the service
 	// before the search; nil means that they are not known yet.
-	Today       bool
-	FreeIDs     []string
+	Today   bool
+	FreeIDs []string
+	// FreeOnIDs are the services with free time on the day chosen in the interface; nil means any.
+	FreeOnIDs []string
+	// Soon are the services with free time and its start, for SortSoon.
+	Soon        []SoonTime
 	PhoneSuffix string
 	Name        string
 	Cheap       bool

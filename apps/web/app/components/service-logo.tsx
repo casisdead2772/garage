@@ -15,20 +15,20 @@ export default function ServiceLogo({ name, imageUrl, category }: {
   const Icon = CATEGORY_ICONS[category];
 
   return (
-    <div className="grid size-16 shrink-0 place-items-center overflow-hidden rounded-xl bg-brand-soft text-brand sm:size-28 sm:rounded-2xl">
+    <div className="grid size-16 shrink-0 place-items-center overflow-hidden rounded-xl bg-brand-soft text-brand sm:size-20">
       {imageUrl && imageUrl !== failedUrl ? (
         <Image
           className="size-full object-cover"
           src={imageUrl}
-          width={112}
-          height={112}
+          width={80}
+          height={80}
           // Pictures may come from any host, so external ones bypass the optimizer.
           unoptimized={!imageUrl.startsWith("/")}
           alt={`Фото: ${name}`}
           onError={() => setFailedUrl(imageUrl)}
         />
       ) : (
-        <Icon className="size-7 sm:size-10" strokeWidth={1.6} aria-hidden="true" />
+        <Icon className="size-7 sm:size-8" strokeWidth={1.6} aria-hidden="true" />
       )}
     </div>
   );

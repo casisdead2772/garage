@@ -2,6 +2,7 @@ package notifications
 
 import (
 	"fmt"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -17,6 +18,8 @@ type message struct {
 	// Short is for SMS: one or two parts of 70 letters.
 	Short string
 	Path  string
+	// BookPath leads to services that can do the work. Telegram shows it as a button.
+	BookPath string
 }
 
 var (
@@ -197,9 +200,13 @@ func morningText(items []visit) message {
 }
 
 func maintenanceText(item dueReminder) message {
-	title := "Скоро пора: " + cut(item.Title, 100)
+	soon, due := "Скоро пора: ", "Пора: "
+	if item.Document {
+		soon, due = "Скоро закончится: ", "Закончился срок: "
+	}
+	title := soon + cut(item.Title, 100)
 	if item.Stage == stageDue {
-		title = "Пора: " + cut(item.Title, 100)
+		title = due + cut(item.Title, 100)
 	}
 	date, odometer := "", ""
 	if item.DueDate != "" {
@@ -210,7 +217,11 @@ func maintenanceText(item dueReminder) message {
 	if item.DueKm != nil {
 		odometer = "Пробег: " + thousands(*item.DueKm) + " км"
 	}
-	return message{Title: title, Body: lines(cut(item.Vehicle, 80), date, odometer), Path: "/garage"}
+	result := message{Title: title, Body: lines(cut(item.Vehicle, 80), date, odometer), Path: "/garage?vehicle=" + item.VehicleID}
+	if item.Work != "" {
+		result.BookPath = "/?" + url.Values{"q": {item.Work}, "car_make": {item.Vehicle}}.Encode()
+	}
+	return result
 }
 
 func thousands(value int) string {

@@ -21,7 +21,7 @@ const servicePointColumns = `
 
 const bookingSelect = `
 	SELECT b.id::text, b.kind, b.drop_off_until, b.auto_service_point_id::text, COALESCE(b.booking_resource_id::text, ''),
-		COALESCE(b.service_id::text, ''), b.client_id::text,
+		COALESCE(b.service_id::text, ''), COALESCE(b.client_id::text, ''),
 		b.customer_name, b.customer_phone, b.garage_vehicle_id::text, b.vehicle_description,
 		b.vehicle_plate, b.comment,
 		lower(b.time_range), upper(b.time_range), b.status, b.cancellation_reason,

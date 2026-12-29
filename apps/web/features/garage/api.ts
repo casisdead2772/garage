@@ -42,7 +42,7 @@ export function useHistoryShares(vehicleId: string) {
   });
 }
 
-function useRefreshGarage() {
+export function useRefreshGarage() {
   const queryClient = useQueryClient();
   return () => void queryClient.invalidateQueries({ queryKey: garageKey });
 }

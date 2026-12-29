@@ -18,7 +18,7 @@ export function NotificationBell() {
       <Link href="/notifications" aria-label={count > 0 ? `Уведомления, непрочитанных: ${count}` : "Уведомления"}>
         <Bell className="size-6" aria-hidden="true" />
         {count > 0 && (
-          <span className="absolute right-0.5 top-0.5 grid min-w-5 place-items-center rounded-full bg-brand px-1 text-xs font-bold leading-5 text-white" aria-hidden="true">
+          <span className="absolute right-0.5 top-0.5 grid min-w-5 place-items-center rounded-full bg-mark px-1 text-xs font-bold leading-5 text-white" aria-hidden="true">
             {count > 99 ? "99+" : count}
           </span>
         )}

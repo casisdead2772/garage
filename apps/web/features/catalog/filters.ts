@@ -8,6 +8,9 @@ import {
 /** Shared by the server render and the browser. The URL is the only place where filters are stored. */
 export type GeoFilter = { latitude: number; longitude: number; radiusMeters: number };
 
+export type AreaFilter = { south: number; west: number; north: number; east: number };
+export type SortOrder = "" | "distance" | "soon";
+
 export type CatalogFilters = {
   q: string;
   /** Make and model of a car from the garage. It changes the order of results and hides nothing. */
@@ -17,14 +20,17 @@ export type CatalogFilters = {
   makes: string[];
   priceCategory: AutoServicePoint["price_category"];
   openNow: boolean;
+  bookable: boolean;
   hasPhone: boolean;
-  hasWebsite: boolean;
-  hasAddress: boolean;
-  excludeDuplicates: boolean;
   geo: GeoFilter | null;
+  /** The visible part of the map, set when the visitor moves or zooms it. */
+  area: AreaFilter | null;
+  /** "today", "tomorrow" or a date as YYYY-MM-DD: only services with free time on that day. */
+  freeOn: string;
+  sort: SortOrder;
 };
 
-export type FlagFilter = "openNow" | "hasPhone" | "hasWebsite" | "hasAddress" | "excludeDuplicates";
+export type FlagFilter = "openNow" | "bookable" | "hasPhone";
 
 export const EMPTY_FILTERS: CatalogFilters = {
   q: "",
@@ -34,25 +40,24 @@ export const EMPTY_FILTERS: CatalogFilters = {
   makes: [],
   priceCategory: "",
   openNow: false,
+  bookable: false,
   hasPhone: false,
-  hasWebsite: false,
-  hasAddress: false,
-  excludeDuplicates: false,
   geo: null,
+  area: null,
+  freeOn: "",
+  sort: "",
 };
 
 export const MAX_QUERY_LENGTH = 200;
 const MAX_CAR_LENGTH = 100;
-export const DEFAULT_RADIUS_KM = 5;
+export const DEFAULT_RADIUS_KM = 25;
 export const RADIUS_OPTIONS_KM = [1, 3, 5, 10, 25, 50];
 const MAX_RADIUS_METERS = 100_000;
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 const FLAG_PARAMS: Record<FlagFilter, string> = {
+  bookable: "bookable",
   hasPhone: "has_phone",
-  hasWebsite: "has_website",
-  hasAddress: "has_address",
-  excludeDuplicates: "exclude_duplicates",
   openNow: "open_now",
 };
 const FLAGS = Object.keys(FLAG_PARAMS) as FlagFilter[];
@@ -82,8 +87,28 @@ export function makeGeoFilter(latitude: number, longitude: number, radiusMeters:
   return valid ? { latitude, longitude, radiusMeters } : null;
 }
 
+const FREE_ON = /^(today|tomorrow|\d{4}-\d{2}-\d{2})$/;
+
+/** Four decimals are about ten metres. */
+export function areaParam({ south, west, north, east }: AreaFilter): string {
+  return [south, west, north, east].map((value) => value.toFixed(4)).join(",");
+}
+
+export function countInArea(points: { latitude: number; longitude: number }[], { south, west, north, east }: AreaFilter): number {
+  return points.filter(({ latitude, longitude }) => latitude >= south && latitude <= north && longitude >= west && longitude <= east).length;
+}
+
+function parseArea(value: string | null): AreaFilter | null {
+  const [south, west, north, east, ...rest] = (value ?? "").split(",").map((part) => part.trim() ? Number(part) : NaN);
+  const valid = rest.length === 0 && south >= -90 && north <= 90 && west >= -180 && east <= 180 && south < north && west < east;
+  return valid ? { south, west, north, east } : null;
+}
+
 export function parseFilters(params: URLSearchParams): CatalogFilters {
   const price = params.get("price_category")?.trim() ?? "";
+  const geo = makeGeoFilter(numberParam(params, "lat"), numberParam(params, "lng"), numberParam(params, "radius"));
+  const freeOn = params.get("free_on")?.trim() ?? "";
+  const sort = params.get("sort")?.trim() ?? "";
   const flag = (name: FlagFilter) => ["true", "1"].includes(params.get(FLAG_PARAMS[name]) ?? "");
   return {
     q: (params.get("q") ?? "").trim().slice(0, MAX_QUERY_LENGTH).trim(),
@@ -93,11 +118,13 @@ export function parseFilters(params: URLSearchParams): CatalogFilters {
     makes: listParam(params, "make").filter((value) => SLUG.test(value)),
     priceCategory: isPriceCategory(price) ? price : "",
     openNow: flag("openNow"),
+    bookable: flag("bookable"),
     hasPhone: flag("hasPhone"),
-    hasWebsite: flag("hasWebsite"),
-    hasAddress: flag("hasAddress"),
-    excludeDuplicates: flag("excludeDuplicates"),
-    geo: makeGeoFilter(numberParam(params, "lat"), numberParam(params, "lng"), numberParam(params, "radius")),
+    geo,
+    area: parseArea(params.get("area")),
+    freeOn: FREE_ON.test(freeOn) ? freeOn : "",
+    // The distance is counted from a point, so without it this order means nothing.
+    sort: sort === "soon" || sort === "distance" && geo ? sort : "",
   };
 }
 
@@ -114,6 +141,9 @@ export function serializeFilters(filters: CatalogFilters): string {
     params.set("lng", String(filters.geo.longitude));
     params.set("radius", String(filters.geo.radiusMeters));
   }
+  if (filters.area) params.set("area", areaParam(filters.area));
+  if (filters.freeOn) params.set("free_on", filters.freeOn);
+  if (filters.sort && (filters.sort !== "distance" || filters.geo)) params.set("sort", filters.sort);
   for (const flag of FLAGS) if (filters[flag]) params.set(FLAG_PARAMS[flag], "true");
   if (filters.priceCategory) params.set("price_category", filters.priceCategory);
   return params.toString();

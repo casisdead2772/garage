@@ -47,7 +47,7 @@ func insertBooking(ctx context.Context, db dbQuerier, input createBookingInput, 
 			customer_name, customer_phone, garage_vehicle_id, vehicle_description, vehicle_plate,
 			comment, time_range, kind, drop_off_until
 		) VALUES (
-			$1::uuid, NULLIF($2, '')::uuid, NULLIF($3, '')::uuid, $4::uuid,
+			$1::uuid, NULLIF($2, '')::uuid, NULLIF($3, '')::uuid, NULLIF($4, '')::uuid,
 			$5, $6, $7::uuid, $8, $9, $10, tstzrange($11, $12, '[)'), $13, $14
 		) RETURNING id::text
 	`,

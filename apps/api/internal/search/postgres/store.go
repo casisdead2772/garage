@@ -98,7 +98,7 @@ func (s *Store) Bookable(ctx context.Context, query search.Query, plan search.Pl
 	if err := scoring(ctx, tx); err != nil {
 		return nil, err
 	}
-	plan.FreeIDs = nil
+	plan.FreeIDs, plan.FreeOnIDs, plan.Soon = nil, nil, nil
 	sql, args := scoredPoints(query, plan, at)
 	rows, err := tx.Query(ctx, sql+fmt.Sprintf(`
 		SELECT s.id::text, COALESCE((%s -> 0 ->> 'duration_minutes')::integer, 0)

@@ -16,10 +16,10 @@ const LIMITING: Record<LimitingParameter, { action: string; patch: Partial<Catal
   category: { action: "Искать во всех категориях", patch: { categories: [] } },
   make: { action: "Искать без фильтра по маркам", patch: { makes: [] } },
   tag: { action: "Искать без фильтра по работам", patch: { tags: [] } },
-  has_website: { action: "Показать и без сайта", patch: { hasWebsite: false } },
   has_phone: { action: "Показать и без телефона", patch: { hasPhone: false } },
-  has_address: { action: "Показать и без адреса", patch: { hasAddress: false } },
-  exclude_duplicates: { action: "Показать и возможные дубли", patch: { excludeDuplicates: false } },
+  bookable: { action: "Показать и без онлайн-записи", patch: { bookable: false } },
+  free_on: { action: "Показать с любым временем", patch: { freeOn: "" } },
+  area: { action: "Искать по всему городу", patch: { area: null } },
 };
 
 export function EmptyResults({ page, filtered, className, update, reset }: {

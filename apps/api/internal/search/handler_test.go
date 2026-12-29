@@ -40,6 +40,11 @@ func TestParseFiltersRejectsInvalidPriceCategoryAndOpenNow(t *testing.T) {
 		"multiple values":   "price_category=economy,medium",
 		"repeated values":   "price_category=economy&price_category=premium",
 		"invalid open flag": "open_now=perhaps",
+		"three area edges":  "area=52,20,53",
+		"area upside down":  "area=53,20,52,21",
+		"unknown day":       "free_on=someday",
+		"unknown order":     "sort=price",
+		"distance to what":  "sort=distance",
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := parseQuery(newFiltersContext(rawQuery), Weights{}); err == nil {

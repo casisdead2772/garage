@@ -1,3 +1,4 @@
+import { fullPhone } from "@/lib/phone";
 import { inputToMinor, minorToInput, optionalNumber } from "@/features/garage/use-draft";
 import { lineTotal, type Recognition, type ReportInput, type ServiceReport } from "@/lib/reports";
 
@@ -66,7 +67,7 @@ export function toInput(draft: Draft, version: number): ReportInput {
   return {
     version,
     customer_name: draft.customerName.trim(),
-    customer_phone: draft.customerPhone.trim(),
+    customer_phone: fullPhone(draft.customerPhone),
     vehicle_description: draft.vehicle.trim(),
     vehicle_plate: draft.plate.trim(),
     performed_on: draft.performedOn,

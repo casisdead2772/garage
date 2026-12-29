@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { appConfig } from "@/config/app";
 import { formatConsumption, formatCount, formatMoney, formatOdometer, type GarageVehicleDetail } from "@/lib/garage";
 import type { CostSummary } from "./costs";
@@ -20,9 +19,8 @@ export function CostsSection({ vehicle, costs }: { vehicle: GarageVehicleDetail;
   const money = (minor: number) => formatMoney(minor, vehicle.currency);
 
   return (
-    <Card aria-labelledby="garage-costs-title">
-      <h3 className="text-xl font-bold tracking-[-0.025em]" id="garage-costs-title">Расходы</h3>
-      <p className="mt-4 text-3xl font-extrabold tracking-[-0.03em]">{money(costs.total)}</p>
+    <div>
+      <p className="text-3xl font-extrabold tracking-[-0.03em]">{money(costs.total)}</p>
       <p className="mt-1 text-sm text-muted">за всё время, в этом году {money(vehicle.costs.this_year_minor)}</p>
       {unpriced > 0 && <p className="mt-2 text-xs leading-5 text-muted">Не учтено: {formatCount(unpriced, "запись", "записи", "записей")} без цены.</p>}
       {types.length > 0 && (
@@ -44,7 +42,7 @@ export function CostsSection({ vehicle, costs }: { vehicle: GarageVehicleDetail;
           </div>
         </div>
       )}
-    </Card>
+    </div>
   );
 }
 

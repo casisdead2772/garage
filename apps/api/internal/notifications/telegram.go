@@ -35,7 +35,7 @@ const (
 	actionReject      = "reject"
 	noAccessText      = "Доступ к этому сервису закрыт."
 	tryAgainText      = "Не получилось. Попробуйте ещё раз."
-	startWithoutToken = "Чтобы получать записи, откройте уведомления в кабинете сервиса и нажмите «Подключить Telegram»."
+	startWithoutToken = "Чтобы получать сообщения, откройте на сайте «Уведомления» и нажмите «Подключить Telegram». Для записей сервиса это же есть в кабинете."
 )
 
 var callbackPattern = regexp.MustCompile(`^(confirm|reject):([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}):([0-9]{1,9})$`)
@@ -159,7 +159,10 @@ func (d *Dispatcher) handleMessage(ctx context.Context, incoming messaging.Teleg
 			return errors.Join(err, reply(tryAgainText))
 		}
 		if !linked {
-			return reply("Ссылка устарела или уже использована. Получите новую в кабинете сервиса.")
+			return reply("Ссылка устарела или уже использована. Получите новую на сайте, в уведомлениях.")
+		}
+		if name == "" {
+			return reply("Готово. Напоминания о визитах и обслуживании машины будут приходить сюда. Отключить: /stop")
 		}
 		return reply("Готово. Записи и заявки сервиса «" + cut(name, 80) + "» будут приходить сюда. Отключить: /stop")
 	case "/stop":
@@ -170,7 +173,7 @@ func (d *Dispatcher) handleMessage(ctx context.Context, incoming messaging.Teleg
 		if count == 0 {
 			return reply("Уведомления и так отключены.")
 		}
-		return reply("Уведомления отключены. Подключить снова можно в кабинете сервиса.")
+		return reply("Уведомления отключены. Подключить снова можно на сайте.")
 	default:
 		return reply(startWithoutToken)
 	}
@@ -287,7 +290,8 @@ func DisconnectMember(ctx context.Context, tx pgx.Tx, pointID, userID string) er
 	return nil
 }
 
-// createTelegramToken replaces the previous unused link of the member.
+// createTelegramToken replaces the previous unused link of the member. Without a point
+// it is the link for the personal chat.
 func (s store) createTelegramToken(ctx context.Context, pointID, userID string) (token string, expiresAt time.Time, err error) {
 	random := make([]byte, 24)
 	if _, err := rand.Read(random); err != nil {
@@ -297,7 +301,7 @@ func (s store) createTelegramToken(ctx context.Context, pointID, userID string) 
 	hash := sha256.Sum256([]byte(token))
 	err = s.pool.QueryRow(ctx, `
 		INSERT INTO telegram_link_tokens (token_hash, auto_service_point_id, user_id, expires_at)
-		VALUES ($1, $2::uuid, $3::uuid, now() + $4::interval)
+		VALUES ($1, NULLIF($2, '')::uuid, $3::uuid, now() + $4::interval)
 		ON CONFLICT (auto_service_point_id, user_id) DO UPDATE SET
 			token_hash = EXCLUDED.token_hash, expires_at = EXCLUDED.expires_at, created_at = now()
 		RETURNING expires_at
@@ -309,7 +313,7 @@ func (s store) createTelegramToken(ctx context.Context, pointID, userID string) 
 }
 
 // linkTelegram uses the link up and connects the chat, if the person still has
-// access to the service.
+// access to the service. The name is empty for a personal chat.
 func (s store) linkTelegram(ctx context.Context, token string, chatID int64) (pointName string, linked bool, err error) {
 	hash := sha256.Sum256([]byte(token))
 	tx, err := s.pool.Begin(ctx)
@@ -320,13 +324,25 @@ func (s store) linkTelegram(ctx context.Context, token string, chatID int64) (po
 	var pointID, userID string
 	err = tx.QueryRow(ctx, `
 		DELETE FROM telegram_link_tokens WHERE token_hash = $1 AND expires_at > now()
-		RETURNING auto_service_point_id::text, user_id::text
+		RETURNING COALESCE(auto_service_point_id::text, ''), user_id::text
 	`, hash[:]).Scan(&pointID, &userID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", false, nil
 	}
 	if err != nil {
 		return "", false, fmt.Errorf("use telegram link: %w", err)
+	}
+	if pointID == "" {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO personal_telegram_connections (user_id, chat_id) VALUES ($1::uuid, $2)
+			ON CONFLICT (user_id) DO UPDATE SET chat_id = EXCLUDED.chat_id, created_at = now()
+		`, userID, chatID); err != nil {
+			return "", false, fmt.Errorf("connect personal telegram: %w", err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return "", false, fmt.Errorf("commit telegram link: %w", err)
+		}
+		return "", true, nil
 	}
 	// The lock makes a simultaneous removal of the member wait, so DisconnectMember finds the chat.
 	err = tx.QueryRow(ctx, `

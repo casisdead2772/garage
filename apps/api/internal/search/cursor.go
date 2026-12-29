@@ -61,6 +61,11 @@ func (q Query) filterHash() (string, error) {
 		OpenNow           bool       `json:"open_now"`
 		Radius            *geoFilter `json:"radius"`
 		CarMake           string     `json:"car_make"`
+		Area              *Bounds    `json:"area"`
+		FreeOn            string     `json:"free_on"`
+		Bookable          bool       `json:"bookable"`
+		IDs               []string   `json:"ids"`
+		Sort              string     `json:"sort"`
 	}{
 		Query:             q.Text,
 		Categories:        q.Categories,
@@ -74,6 +79,11 @@ func (q Query) filterHash() (string, error) {
 		OpenNow:           q.OpenNow,
 		Radius:            radius,
 		CarMake:           q.CarMake,
+		Area:              q.Area,
+		FreeOn:            q.FreeOn,
+		Bookable:          q.Bookable,
+		IDs:               q.IDs,
+		Sort:              q.Sort,
 	})
 	if err != nil {
 		return "", fmt.Errorf("encode cursor filters: %w", err)

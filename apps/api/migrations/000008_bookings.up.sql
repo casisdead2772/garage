@@ -77,7 +77,9 @@ CREATE TABLE bookings (
     kind text NOT NULL DEFAULT 'time' CHECK (kind IN ('time', 'day')),
     booking_resource_id uuid REFERENCES booking_resources(id) ON DELETE RESTRICT,
     service_id uuid REFERENCES services(id) ON DELETE RESTRICT,
-    client_id uuid NOT NULL REFERENCES users(id),
+    -- Empty when the service added the visit itself. Without a customer name it is time that the
+    -- service keeps for itself.
+    client_id uuid REFERENCES users(id),
     customer_name text NOT NULL,
     customer_phone text NOT NULL,
     garage_vehicle_id uuid,
@@ -155,7 +157,7 @@ CREATE TABLE booking_requests (
     proposed_time_range tstzrange,
     agreed_time_range tstzrange,
     status text NOT NULL DEFAULT 'pending'
-        CHECK (status IN ('pending', 'proposed', 'confirmed', 'rejected', 'cancelled', 'completed')),
+        CHECK (status IN ('pending', 'proposed', 'confirmed', 'rejected', 'cancelled', 'completed', 'no_show')),
     decision_comment text NOT NULL DEFAULT '',
     decided_by uuid REFERENCES users(id),
     decided_at timestamptz,

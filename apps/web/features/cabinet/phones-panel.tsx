@@ -11,6 +11,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Field, Input } from "@/components/ui/field";
 import { appConfig } from "@/config/app";
 import { errorText } from "@/lib/api-client";
+import { fullPhone } from "@/lib/phone";
 import { pointPath, useCabinetRequest } from "./api";
 
 type PhoneList = { items: { id: string; phone: string; label: string; is_primary: boolean }[] };
@@ -44,7 +45,7 @@ export function PhonesPanel({ pointId, publicPhone }: { pointId: string; publicP
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    change.mutate({ add: { phone: phone.trim(), label: label.trim() } });
+    change.mutate({ add: { phone: fullPhone(phone), label: label.trim() } });
   }
 
   return (

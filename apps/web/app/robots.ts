@@ -6,7 +6,7 @@ export default function robots(): MetadataRoute.Robots {
     rules: {
       userAgent: "*",
       allow: ["/", "/api/service-point-images/"],
-      disallow: ["/api/", "/bookings", "/cabinet", "/garage", "/local/", "/login", "/services/*/booking", "/services/*/claim"],
+      disallow: ["/api/", "/bookings", "/cabinet", "/garage", "/local/", "/favorites", "/login", "/notifications", "/reports", "/services/*/booking", "/services/*/claim"],
     },
     sitemap: siteUrl("/sitemap.xml"),
   };

@@ -45,6 +45,9 @@ func (h *Handler) Register(e *echo.Echo, requireAuth echo.MiddlewareFunc) {
 	own.POST("/read", h.read)
 	own.GET("/settings", h.getPreferences)
 	own.PUT("/settings", h.putPreferences)
+	own.GET("/telegram", h.personalTelegram)
+	own.POST("/telegram-link", h.createPersonalTelegramLink)
+	own.DELETE("/telegram", h.disconnectPersonalTelegram)
 
 	point := e.Group("/api/v1/service/points/:point_id/notifications", requireAuth)
 	point.GET("", h.getService)
@@ -326,6 +329,10 @@ func (h *Handler) createTelegramLink(c echo.Context) error {
 	if err != nil {
 		return err
 	}
+	return h.telegramLink(c, pointID, actor.UserID)
+}
+
+func (h *Handler) telegramLink(c echo.Context, pointID, userID string) error {
 	username, err := h.telegram.Username(c.Request().Context())
 	if err != nil {
 		var refused *messaging.DeliveryError
@@ -334,7 +341,7 @@ func (h *Handler) createTelegramLink(c echo.Context) error {
 		}
 		return err
 	}
-	token, expiresAt, err := h.store.createTelegramToken(c.Request().Context(), pointID, actor.UserID)
+	token, expiresAt, err := h.store.createTelegramToken(c.Request().Context(), pointID, userID)
 	if err != nil {
 		return err
 	}
@@ -354,6 +361,31 @@ func (h *Handler) disconnectTelegram(c echo.Context) error {
 		return fmt.Errorf("disconnect telegram: %w", err)
 	}
 	return h.getService(c)
+}
+
+// personalTelegram tells whether the driver gets messages in Telegram.
+func (h *Handler) personalTelegram(c echo.Context) error {
+	var connected bool
+	if err := h.store.pool.QueryRow(c.Request().Context(), `
+		SELECT EXISTS (SELECT 1 FROM personal_telegram_connections WHERE user_id = $1::uuid)
+	`, userID(c)).Scan(&connected); err != nil {
+		return fmt.Errorf("load personal telegram: %w", err)
+	}
+	return c.JSON(http.StatusOK, map[string]bool{"configured": h.telegram != nil, "connected": connected})
+}
+
+func (h *Handler) createPersonalTelegramLink(c echo.Context) error {
+	if h.telegram == nil {
+		return echo.NewHTTPError(http.StatusServiceUnavailable, "Telegram is not configured")
+	}
+	return h.telegramLink(c, "", userID(c))
+}
+
+func (h *Handler) disconnectPersonalTelegram(c echo.Context) error {
+	if _, err := h.store.pool.Exec(c.Request().Context(), `DELETE FROM personal_telegram_connections WHERE user_id = $1::uuid`, userID(c)); err != nil {
+		return fmt.Errorf("disconnect personal telegram: %w", err)
+	}
+	return h.personalTelegram(c)
 }
 
 // userID is safe because every route is registered behind requireAuth.

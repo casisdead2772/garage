@@ -24,6 +24,8 @@ search:
     open_now: 10
     verified: 6
     complete_card: 4
+    # A daily shuffle, so that the same one of similar services is not always first.
+    rotation: 2
 notifications:
   # The public address of the web site, used in links. Production requires https.
   public_url: http://localhost:3000

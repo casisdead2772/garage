@@ -40,14 +40,14 @@ type visit struct {
 // visitSelect joins both kinds of visits. For a request the start is the time
 // the two sides are talking about: agreed, proposed or wished.
 const visitSelect = `
-	SELECT v.record, v.id::text, v.point_id::text, v.client_id::text, v.status, v.version,
+	SELECT v.record, v.id::text, v.point_id::text, COALESCE(v.client_id::text, ''), v.status, v.version,
 		v.starts_at, v.updated_at, COALESCE(s.name, ''), COALESCE(NULLIF(p.name_ru, ''), p.name),
 		v.vehicle, v.reason, p.time_zone, v.drop_off_until, v.ends_at
 	FROM (
 		SELECT 'booking' AS record, id, auto_service_point_id AS point_id, client_id, status, version,
 			lower(time_range) AS starts_at, updated_at, service_id, vehicle_description AS vehicle,
 			cancellation_reason AS reason, drop_off_until, upper(time_range) AS ends_at
-		FROM bookings
+		FROM bookings WHERE customer_name <> '' -- time that the service keeps for itself is not a visit
 		UNION ALL
 		SELECT 'booking_request', id, auto_service_point_id, client_id, status, version,
 			lower(CASE status WHEN 'confirmed' THEN agreed_time_range WHEN 'proposed' THEN proposed_time_range
@@ -181,6 +181,7 @@ type client struct {
 	Phone        string
 	SMSChanges   bool
 	SMSReminders bool
+	ChatID       *int64
 	Quiet        quietHours
 }
 
@@ -188,10 +189,11 @@ type client struct {
 func (s store) client(ctx context.Context, userID string) (client, bool, error) {
 	var item client
 	err := s.pool.QueryRow(ctx, `
-		SELECT u.phone, COALESCE(q.sms_changes, true), COALESCE(q.sms_reminders, false), `+quietColumns+`
+		SELECT u.phone, COALESCE(q.sms_changes, true), COALESCE(q.sms_reminders, false), t.chat_id, `+quietColumns+`
 		FROM users u LEFT JOIN notification_preferences q ON q.user_id = u.id
+		LEFT JOIN personal_telegram_connections t ON t.user_id = u.id
 		WHERE u.id = $1::uuid AND u.status = 'active'
-	`, userID).Scan(&item.Phone, &item.SMSChanges, &item.SMSReminders, &item.Quiet.enabled, &item.Quiet.from, &item.Quiet.to)
+	`, userID).Scan(&item.Phone, &item.SMSChanges, &item.SMSReminders, &item.ChatID, &item.Quiet.enabled, &item.Quiet.from, &item.Quiet.to)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return client{}, false, nil
 	}
@@ -220,9 +222,13 @@ func (s store) add(ctx context.Context, event outbox.NewEvent) error {
 
 // disconnectChat removes a chat that does not accept messages any more.
 func (s store) disconnectChat(ctx context.Context, chatID int64) (int64, error) {
-	result, err := s.pool.Exec(ctx, `DELETE FROM telegram_connections WHERE chat_id = $1`, chatID)
-	if err != nil {
+	var count int64
+	if err := s.pool.QueryRow(ctx, `
+		WITH service AS (DELETE FROM telegram_connections WHERE chat_id = $1 RETURNING 1),
+			personal AS (DELETE FROM personal_telegram_connections WHERE chat_id = $1 RETURNING 1)
+		SELECT (SELECT count(*) FROM service) + (SELECT count(*) FROM personal)
+	`, chatID).Scan(&count); err != nil {
 		return 0, fmt.Errorf("disconnect telegram chat: %w", err)
 	}
-	return result.RowsAffected(), nil
+	return count, nil
 }

@@ -19,6 +19,7 @@ import { useLeaveWarning } from "@/features/cabinet/unsaved-changes";
 import { errorText } from "@/lib/api-client";
 import { CATEGORY_LABELS } from "@/lib/auto-service-points";
 import type { ServiceProfilePoint } from "@/lib/service-cabinet";
+import { fullPhone } from "@/lib/phone";
 
 type Duplicate = { id: string; name: string; address: string; city: string; reason: "phone" | "name" };
 
@@ -44,7 +45,7 @@ export function CreateServiceForm({ query }: { query: string }) {
     mutationFn: async (ignoreDuplicates: boolean) => {
       const exact = parseCoordinates(place);
       const input = {
-        name: name.trim(), category, address: address.trim(), city: city.trim(), phone: phone.trim(), time_zone: timeZone,
+        name: name.trim(), category, address: address.trim(), city: city.trim(), phone: fullPhone(phone), time_zone: timeZone,
         // Without the exact place the city centre is used and the card is marked as approximate.
         latitude: exact?.latitude ?? defaultMapCenter.latitude,
         longitude: exact?.longitude ?? defaultMapCenter.longitude,

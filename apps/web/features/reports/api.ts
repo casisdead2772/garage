@@ -47,6 +47,11 @@ export function sendReport(pointId: string, id: string, body: ReportInput): Prom
   });
 }
 
+/** A link for a customer without an account. Each call makes a new one; earlier links keep working. */
+export function shareReport(pointId: string, id: string): Promise<{ token: string; expires_at: string }> {
+  return apiRequest(`${pointReport(pointId, id)}/share`, { method: "POST" });
+}
+
 export function deleteReport(pointId: string, id: string): Promise<void> {
   return apiRequest(pointReport(pointId, id), { method: "DELETE" });
 }

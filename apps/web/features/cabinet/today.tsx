@@ -74,6 +74,7 @@ export function Today({ pointId }: { pointId: string }) {
         <>
           {!point.is_active && <Alert tone="warning" title="Карточка скрыта">Клиенты её не видят. Если это ошибка, обратитесь к администратору.</Alert>}
           {point.membership_role === "owner" && <OwnerAppeals pointId={point.id} />}
+          <TodayVisits pointId={point.id} pointTimeZone={point.time_zone} />
           <Card>
             <SectionHeader title={serviceDisplayName(point)} description={[point.address, point.city].filter(Boolean).join(", ")} />
             <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
@@ -81,7 +82,6 @@ export function Today({ pointId }: { pointId: string }) {
               {point.is_active && <Button asChild variant="secondary"><Link href={`/services/${point.id}`}><ExternalLink className="size-4" aria-hidden="true" />Как видят клиенты</Link></Button>}
             </div>
           </Card>
-          <TodayVisits pointId={point.id} pointTimeZone={point.time_zone} />
           {canEditCard(point) && <Checklist point={point} />}
           <p><Link className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-brand underline-offset-4 hover:underline" href="/cabinet/connect"><Plus className="size-4" aria-hidden="true" />Подключить ещё один сервис</Link></p>
         </>

@@ -54,7 +54,7 @@ function ReportFacts({ report }: { report: DriverReport }) {
   );
 }
 
-function Lines({ title, items, currency }: { title: string; items: ReportItem[]; currency: string }) {
+export function Lines({ title, items, currency }: { title: string; items: ReportItem[]; currency: string }) {
   if (items.length === 0) return null;
   return (
     <div className="mt-5">
@@ -117,7 +117,7 @@ function AddToGarage({ report }: { report: DriverReport }) {
             <ChooseReminder work={work} pending={accept.isPending} onChoose={(reminderId) => accept.mutate([...choices.filter((choice) => choice.item_id !== work.item_id), { item_id: work.item_id, reminder_id: reminderId }])} key={work.item_id} />
           ) : <NewReminder work={work} report={report} vehicleId={result.vehicle_id} key={work.item_id} />)}
           {accept.isError && <Alert>{errorText(accept.error)}</Alert>}
-          <Button asChild className="w-full sm:w-fit"><Link href="/garage"><CarFront className="size-4" aria-hidden="true" />Открыть гараж</Link></Button>
+          <Button asChild className="w-full sm:w-fit"><Link href={`/garage?vehicle=${result.vehicle_id}`}><CarFront className="size-4" aria-hidden="true" />Открыть гараж</Link></Button>
         </div>
       </Card>
     );

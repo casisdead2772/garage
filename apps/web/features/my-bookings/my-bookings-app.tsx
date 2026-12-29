@@ -56,7 +56,6 @@ export function MyBookingsApp() {
             {errorText(query.error)}
           </Alert>
         )}
-        {groups && <NewReports />}
         {isEmpty && (
           <EmptyState
             className="bg-white"
@@ -81,8 +80,8 @@ export function MyBookingsApp() {
                   action={<Button asChild><Link href="/#catalog-results">Найти автосервис</Link></Button>}
                 />
               )}
-              <VisitSection title="Нужен ваш ответ" visits={groups.proposals} now={now} />
               {nearest && <section><h2 className="text-xl font-bold tracking-[-0.025em]">Ближайший визит</h2><div className="mt-4"><VisitCard large visit={nearest} now={now} key={visitKey(nearest)} /></div></section>}
+              <VisitSection title="Нужен ваш ответ" visits={groups.proposals} now={now} />
               <VisitSection title="Дальше" visits={groups.upcoming.filter((visit) => visit !== nearest)} now={now} />
             </TabsContent>
             <TabsContent className="mt-6" value="past">
@@ -92,6 +91,7 @@ export function MyBookingsApp() {
             </TabsContent>
           </Tabs>
         )}
+        {groups && <NewReports />}
       </div>
     </>
   );

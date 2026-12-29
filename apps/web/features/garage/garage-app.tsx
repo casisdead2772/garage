@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { CarFront, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -9,10 +9,10 @@ import { SectionHeader } from "@/components/ui/card";
 import { EmptyState, Skeleton } from "@/components/ui/states";
 import { ApiError } from "@/lib/api-client";
 import type { GarageVehicle } from "@/lib/garage";
-import { useStoreVehicle, useVehicles } from "./api";
+import { useStoreVehicle, useVehicle, useVehicles } from "./api";
 import { DeletedItems } from "./deleted-items";
 import { DocumentForm } from "./document-form";
-import type { Editor } from "./editor";
+import type { Editor, VisitRecord } from "./editor";
 import { EntryForm } from "./entry-form";
 import { FuelForm } from "./fuel-form";
 import { LoadError } from "./load-error";
@@ -28,7 +28,19 @@ export function GarageApp() {
   const router = useRouter();
   const { data: list, error, isFetching, refetch } = useVehicles();
   const storeVehicle = useStoreVehicle();
-  const [chosenId, setChosenId] = useState("");
+  const params = useSearchParams();
+  const [chosenId, setChosenId] = useState(params.get("vehicle") ?? "");
+  // A notification may point to another car while the garage is open.
+  const asked = params.get("vehicle") ?? "";
+  const [lastAsked, setLastAsked] = useState(asked);
+  if (asked !== lastAsked) {
+    setLastAsked(asked);
+    if (asked) setChosenId(asked);
+  }
+  const [visit, setVisit] = useState<VisitRecord | null>(() => {
+    const [title, performedOn] = [params.get("record") ?? "", params.get("on") ?? ""];
+    return title && /^\d{4}-\d{2}-\d{2}$/.test(performedOn) ? { title: title.slice(0, 200), performedOn, notes: (params.get("at") ?? "").slice(0, 200) } : null;
+  });
   const [editor, setEditor] = useState<Editor | null>(null);
   const opener = useRef<Element | null>(null);
 
@@ -45,7 +57,17 @@ export function GarageApp() {
     opener.current = null;
   }, [editor]);
 
+  // The car that needs attention opens first and stays open after the work is recorded.
+  if (list && list.items.length > 0 && !list.items.some((item) => item.id === chosenId)) {
+    setChosenId(list.items.reduce((worst, item) => item.overdue_count > worst.overdue_count ? item : worst).id);
+  }
   const selectedId = list?.items.find((item) => item.id === chosenId)?.id ?? list?.items[0]?.id;
+
+  function closeVisit(message?: string) {
+    setVisit(null);
+    router.replace("/garage", { scroll: false });
+    if (message) toast.success(message);
+  }
 
   function open(next: Editor) {
     opener.current = document.activeElement;
@@ -96,6 +118,7 @@ export function GarageApp() {
 
       {editor?.kind === "vehicle" && <VehicleForm vehicle={editor.vehicle} onSaved={(vehicle) => vehicleSaved(vehicle, !editor.vehicle)} onClose={close} />}
       {editor?.kind === "entry" && <EntryForm vehicle={editor.vehicle} entry={editor.entry} completed={editor.completed} onSaved={() => saved("Запись сохранена")} onClose={close} />}
+      {visit && !editor && selectedId && <VisitEntry id={selectedId} visit={visit} onSaved={() => closeVisit("Запись сохранена")} onClose={() => closeVisit()} />}
       {editor?.kind === "fuel" && <FuelForm vehicle={editor.vehicle} entry={editor.entry} onSaved={() => saved("Заправка сохранена")} onClose={close} />}
       {editor?.kind === "reminder" && <ReminderForm vehicle={editor.vehicle} reminder={editor.reminder} onSaved={() => saved("Напоминание сохранено")} onClose={close} />}
       {editor?.kind === "usual" && <UsualReminders vehicle={editor.vehicle} onSaved={() => saved("Напоминания включены")} onClose={close} />}
@@ -105,6 +128,12 @@ export function GarageApp() {
       {editor?.kind === "deleted" && <DeletedItems onClose={close} />}
     </>
   );
+}
+
+/** The form of a visit waits for the car, which it needs for reminders and mileage. */
+function VisitEntry({ id, visit, onSaved, onClose }: { id: string; visit: VisitRecord; onSaved: () => void; onClose: () => void }) {
+  const { data: vehicle } = useVehicle(id);
+  return vehicle ? <EntryForm vehicle={vehicle} visit={visit} onSaved={onSaved} onClose={onClose} /> : null;
 }
 
 function GarageSkeleton() {

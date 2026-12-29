@@ -42,6 +42,8 @@ export type BookingSchedule = {
   resource_name: string;
   time_zone: string;
   slot_duration_minutes: number;
+  /** Cars served at the same time. */
+  posts: number;
   /** False until the service saves its booking hours: clients see no free time. */
   is_enabled: boolean;
   /** What clients can do now, as on the public card. The rules stay while booking is switched off. */
@@ -81,7 +83,9 @@ export type Booking = BookingServicePoint & {
   auto_service_point_id: string;
   booking_resource_id: string;
   service_id: string;
+  /** Empty when the service added the visit itself. */
   client_id: string;
+  /** Empty when the service only keeps the time for itself. */
   customer_name: string;
   customer_phone: string;
   /** Null when no garage car was chosen or it was deleted later. */
@@ -165,7 +169,7 @@ const STATUSES: Record<string, { label: string; tone: BadgeTone }> = {
   rejected: { label: "Отклонено", tone: "danger" },
   cancelled: { label: "Отменено", tone: "danger" },
   completed: { label: "Завершено", tone: "success" },
-  no_show: { label: "Неявка", tone: "danger" },
+  no_show: { label: "Не приехал", tone: "danger" },
 };
 
 export function bookingStatus(status: string): { label: string; tone: BadgeTone } {

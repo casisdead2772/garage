@@ -1,4 +1,5 @@
 import type { ServiceProfilePoint } from "@/lib/service-cabinet";
+import { fullPhone, isValidPhone as isFullPhone } from "@/lib/phone";
 import { hoursDraft, hoursPatch, sameHours, type HoursDraft } from "./hours/hours-draft";
 
 export type ProfileDraft = {
@@ -55,16 +56,15 @@ export function profilePatch(draft: ProfileDraft, updatedAt: string, part: Profi
   if (part === "hours") return { updated_at: updatedAt, ...hoursPatch(draft.hours) };
   return {
     updated_at: updatedAt,
-    phone: draft.phone.trim(),
+    phone: fullPhone(draft.phone),
     website: draft.website.trim(),
     description: draft.description.trim(),
   };
 }
 
-/** The same normalization and E.164 check as in the API. An empty phone removes the value. */
+/** An empty phone removes the value. */
 export function isValidPhone(value: string): boolean {
-  const normalized = value.trim().replace(/[ \-().]/g, "").replace(/^00/, "+");
-  return normalized === "" || /^\+[1-9]\d{7,14}$/.test(normalized);
+  return value.trim() === "" || isFullPhone(value);
 }
 
 export function withProtocol(value: string): string {

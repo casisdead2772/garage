@@ -48,10 +48,11 @@ type SearchQuality struct {
 	OpenNow      float64 `yaml:"open_now"`
 	Verified     float64 `yaml:"verified"`
 	CompleteCard float64 `yaml:"complete_card"`
+	Rotation     float64 `yaml:"rotation"`
 }
 
 func DefaultSearchQuality() SearchQuality {
-	return SearchQuality{Distance: 30, FreeTime: 20, OpenNow: 10, Verified: 6, CompleteCard: 4}
+	return SearchQuality{Distance: 30, FreeTime: 20, OpenNow: 10, Verified: 6, CompleteCard: 4, Rotation: 2}
 }
 
 type Config struct {
@@ -266,6 +267,7 @@ func validateSearchWeights(weights SearchWeights, quality SearchQuality) error {
 		"search.quality.open_now":      quality.OpenNow,
 		"search.quality.verified":      quality.Verified,
 		"search.quality.complete_card": quality.CompleteCard,
+		"search.quality.rotation":      quality.Rotation,
 	} {
 		if math.IsNaN(value) || math.IsInf(value, 0) || value < 0 {
 			return fmt.Errorf("%s must be a finite non-negative number", name)
