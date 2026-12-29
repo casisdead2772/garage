@@ -8,7 +8,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, SectionHeader } from "@/components/ui/card";
 import { notificationKeys, type ServiceNotificationsView } from "@/features/notifications/api";
-import { fetchSchedule } from "@/features/service-bookings/api";
+import { fetchDayBooking, fetchSchedule } from "@/features/service-bookings/api";
+import { TodayVisits } from "@/features/reports/today-visits";
 import { cn } from "@/lib/cn";
 import { canEditCard, hasApproximateLocation, serviceDisplayName, type ServiceProfilePoint } from "@/lib/service-cabinet";
 import { pointOffersOptions, pointPath, useCabinetRequest } from "./api";
@@ -26,7 +27,8 @@ function Checklist({ point }: { point: ServiceProfilePoint }) {
   });
   // Its own key: the editor of the hours must always load a fresh schedule.
   const schedule = useQuery({ queryKey: ["cabinet", point.id, "online-booking"], queryFn: () => fetchSchedule(point.id), staleTime: 0 });
-  const bookingOpen = schedule.data?.is_enabled || schedule.data?.online_booking === "request";
+  const days = useQuery({ queryKey: ["cabinet", point.id, "day-booking"], queryFn: () => fetchDayBooking(point.id), staleTime: 0 });
+  const bookingOpen = days.data?.is_enabled || schedule.data?.is_enabled || schedule.data?.online_booking === "request";
   const telegram = notifications.data?.telegram_configured
     ? { done: Boolean(notifications.data.members.find((member) => member.is_you)?.telegram_connected) }
     : null;
@@ -35,12 +37,12 @@ function Checklist({ point }: { point: ServiceProfilePoint }) {
     ...(hasApproximateLocation(point) ? [{ done: false, title: "Уточните место", text: "Сейчас вместо вашего адреса указан центр города", href: `${cabinetUrl("/cabinet/card", point.id)}#location` }] : []),
     { done: Boolean(point.image_url), title: "Добавьте фото", text: "Вывеска или бокс, чтобы вас узнали", href: `${cabinetUrl("/cabinet/card", point.id)}#photo` },
     { done: point.opening_hours_rules.length > 0 || Boolean(point.opening_hours), title: "Укажите часы работы", text: "Клиенты увидят, открыты ли вы сейчас", href: cabinetUrl("/cabinet/hours", point.id) },
-    { done: Boolean(bookingOpen), title: "Откройте время для записи", text: "Пока часы записи не сохранены, клиенты не видят свободного времени", href: `${cabinetUrl("/cabinet/hours", point.id)}#booking-hours` },
+    { done: Boolean(bookingOpen), title: "Откройте онлайн-запись", text: "Укажите, сколько машин берёте в день, или часы для записи", href: `${cabinetUrl("/cabinet/hours", point.id)}#booking-hours` },
     { done: priced >= OFFERS_GOAL, title: "Добавьте три услуги с ценами", text: `Готово: ${Math.min(priced, OFFERS_GOAL)} из ${OFFERS_GOAL}`, href: cabinetUrl("/cabinet/offers", point.id) },
     ...(telegram ? [{ ...telegram, title: "Подключить Telegram", text: "Новые записи придут сообщением, их можно подтвердить там же", href: cabinetUrl("/cabinet/notifications", point.id) }] : []),
   ];
   const left = steps.filter((step) => !step.done).length;
-  if (offers.isPending || notifications.isPending || schedule.isPending || left === 0) return null;
+  if (offers.isPending || notifications.isPending || schedule.isPending || days.isPending || left === 0) return null;
 
   return (
     <Card>
@@ -79,6 +81,7 @@ export function Today({ pointId }: { pointId: string }) {
               {point.is_active && <Button asChild variant="secondary"><Link href={`/services/${point.id}`}><ExternalLink className="size-4" aria-hidden="true" />Как видят клиенты</Link></Button>}
             </div>
           </Card>
+          <TodayVisits pointId={point.id} pointTimeZone={point.time_zone} />
           {canEditCard(point) && <Checklist point={point} />}
           <p><Link className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-brand underline-offset-4 hover:underline" href="/cabinet/connect"><Plus className="size-4" aria-hidden="true" />Подключить ещё один сервис</Link></p>
         </>

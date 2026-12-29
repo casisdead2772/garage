@@ -31,17 +31,19 @@ export function ServiceBookings({ pointId, pointTimeZone }: {
 
   const requestItems = requests.data?.items ?? [];
   const openRequests = requestItems.filter(isOpenRequest);
-  const refusedRequests = requestItems.filter((item) => !isOpenRequest(item) && item.status !== "confirmed");
+  const refusedRequests = requestItems.filter((item) => !isOpenRequest(item) && item.status !== "confirmed" && item.status !== "completed");
 
-  // A confirmed request is a visit like any other, so the service looks for it among the visits.
+  // A confirmed or finished request is a visit like any other, so the service looks for it among the visits.
   const visits: Visit[] = [
     ...(bookings.data?.items ?? []).map((booking): Visit => ({ kind: "booking", booking, startsAt: booking.starts_at, endsAt: booking.ends_at })),
-    ...requestItems.flatMap((request): Visit[] => request.status === "confirmed" && request.agreed_starts_at && request.agreed_ends_at
+    ...requestItems.flatMap((request): Visit[] => (request.status === "confirmed" || request.status === "completed") && request.agreed_starts_at && request.agreed_ends_at
       ? [{ kind: "request", request, startsAt: request.agreed_starts_at, endsAt: request.agreed_ends_at }]
       : []),
   ].sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
   const now = Math.max(bookings.dataUpdatedAt, requests.dataUpdatedAt);
-  const isUpcoming = (visit: Visit) => (visit.kind === "request" || visit.booking.status === "confirmed") && Date.parse(visit.endsAt) > now;
+  const isUpcoming = (visit: Visit) => (visit.kind === "request" ? visit.request : visit.booking).status === "confirmed" && (Date.parse(visit.endsAt) > now
+    // A car left for a day may be late, and it is here until the visit is closed.
+    || (visit.kind === "booking" && visit.booking.kind === "day"));
   const upcoming = visits.filter(isUpcoming);
   const past = visits.filter((visit) => !isUpcoming(visit)).reverse();
   const visitCard = (visit: Visit) => visit.kind === "booking"

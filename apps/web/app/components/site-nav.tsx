@@ -23,6 +23,7 @@ const DRIVER_ITEMS: NavItem[] = [
 const CABINET_ITEMS = [
   { href: "/cabinet", label: "Сегодня" },
   { href: "/cabinet/bookings", label: "Записи" },
+  { href: "/cabinet/reports", label: "Отчёты" },
   { href: "/cabinet/card", label: "Карточка" },
   { href: "/cabinet/offers", label: "Услуги и цены" },
   { href: "/cabinet/hours", label: "График" },

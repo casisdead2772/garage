@@ -74,6 +74,8 @@ type SharedEntry struct {
 	OdometerKm  *int    `json:"odometer_km"`
 	CostMinor   *int64  `json:"cost_minor,omitempty"`
 	Notes       *string `json:"notes,omitempty"`
+	// ServiceConfirmed: the record came from a report of the service and was not changed.
+	ServiceConfirmed bool `json:"service_confirmed"`
 }
 
 func (h *Handler) CreateShare(c echo.Context) error {
@@ -233,7 +235,7 @@ func (s shareService) open(ctx context.Context, token string) (SharedHistory, er
 		return SharedHistory{}, err
 	}
 	for _, entry := range entries {
-		shared := SharedEntry{Title: entry.Title, PerformedOn: entry.PerformedOn, OdometerKm: entry.OdometerKm}
+		shared := SharedEntry{Title: entry.Title, PerformedOn: entry.PerformedOn, OdometerKm: entry.OdometerKm, ServiceConfirmed: entry.ServiceConfirmed}
 		if history.Show.Prices {
 			shared.CostMinor = entry.CostMinor
 		}

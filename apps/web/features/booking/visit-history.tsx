@@ -5,8 +5,8 @@ import { ChevronDown } from "lucide-react";
 import { useState } from "react";
 import { appConfig } from "@/config/app";
 import { errorText } from "@/lib/api-client";
-import { formatInterval } from "@/lib/booking-time";
-import type { VisitChange } from "@/lib/bookings";
+import { formatVisit } from "@/lib/booking-time";
+import type { Booking, VisitChange } from "@/lib/bookings";
 
 type Viewer = "client" | "service";
 
@@ -20,8 +20,10 @@ const REACHED: Record<string, string> = {
   no_show: "Клиент не приехал",
 };
 
-function title({ from_status: from, to_status: to }: VisitChange): string {
+function title(change: VisitChange): string {
+  const { from_status: from, to_status: to } = change;
   if (!from) return to === "pending" ? "Заявка отправлена" : "Запись создана";
+  if (from === to && change.from_starts_at === change.starts_at) return "Изменён срок готовности";
   if (from === to && to === "confirmed") return "Визит перенесён";
   return REACHED[to] ?? "Запись изменена";
 }
@@ -33,12 +35,16 @@ function author({ side, actor_name: name }: VisitChange, viewer: Viewer): string
 }
 
 /** Loaded only when it is opened. The key must change with the version of the visit. */
-export function VisitHistory({ queryKey, fetchChanges, timeZone, viewer }: {
+export function VisitHistory({ queryKey, fetchChanges, booking, timeZone, viewer }: {
   queryKey: readonly unknown[];
   fetchChanges: () => Promise<{ items: VisitChange[] }>;
+  /** The booking whose drop-off window the texts repeat, when it is by day. */
+  booking?: Booking;
   timeZone: string;
   viewer: Viewer;
 }) {
+  const windowMs = booking?.drop_off_until ? Date.parse(booking.drop_off_until) - Date.parse(booking.starts_at) : null;
+  const format = (startsAt: string, endsAt: string) => formatVisit(startsAt, endsAt, timeZone, windowMs === null ? null : new Date(Date.parse(startsAt) + windowMs).toISOString());
   const [open, setOpen] = useState(false);
   const query = useQuery({ queryKey, queryFn: fetchChanges, enabled: open, gcTime: 0 });
   const when = new Intl.DateTimeFormat(appConfig.regional.locale, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone });
@@ -61,8 +67,8 @@ export function VisitHistory({ queryKey, fetchChanges, timeZone, viewer }: {
                 <p className="font-semibold text-ink">{title(change)}</p>
                 {(moved || !change.from_status) && (
                   <p>
-                    {moved && <><span className="sr-only">Было: </span><s className="text-muted">{formatInterval(change.from_starts_at!, change.from_ends_at!, timeZone)}</s>{" "}<span className="sr-only">Стало: </span></>}
-                    {formatInterval(change.starts_at, change.ends_at, timeZone)}
+                    {moved && <><span className="sr-only">Было: </span><s className="text-muted">{format(change.from_starts_at!, change.from_ends_at!)}</s>{" "}<span className="sr-only">Стало: </span></>}
+                    {format(change.starts_at, change.ends_at)}
                   </p>
                 )}
                 {change.reason && <p className="whitespace-pre-wrap">{change.reason}</p>}

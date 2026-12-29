@@ -29,10 +29,11 @@ type invitationPayload struct {
 // AddInvitation sends a message to the invited number unless a limit is
 // reached. Call it in the transaction that creates the invitation, with the
 // service point locked. A repeated invitation that is still pending sends nothing.
-func AddInvitation(ctx context.Context, tx pgx.Tx, invitationID, pointID, phone string) error {
+// It reports whether a message will be sent.
+func AddInvitation(ctx context.Context, tx pgx.Tx, invitationID, pointID, phone string) (bool, error) {
 	// Other services may invite the same number at this moment.
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('invitation-message:' || $1, 0))`, phone); err != nil {
-		return fmt.Errorf("lock invitation limit: %w", err)
+		return false, fmt.Errorf("lock invitation limit: %w", err)
 	}
 	var byPoint, byPointNumber, byNumber int
 	if err := tx.QueryRow(ctx, `
@@ -44,16 +45,15 @@ func AddInvitation(ctx context.Context, tx pgx.Tx, invitationID, pointID, phone 
 		JOIN outbox_events e ON e.deduplication_key = $3 || i.id::text
 		WHERE (i.auto_service_point_id = $1::uuid OR i.phone = $2) AND e.created_at > now() - interval '7 days'
 	`, pointID, phone, invitationKey("")).Scan(&byPoint, &byPointNumber, &byNumber); err != nil {
-		return fmt.Errorf("count invitation messages: %w", err)
+		return false, fmt.Errorf("count invitation messages: %w", err)
 	}
 	if byPoint >= dailyInvitesPerPoint || byPointNumber >= dailyInvitesPerPointNumber || byNumber >= weeklyInvitesPerNumber {
-		return nil
+		return false, nil
 	}
-	_, err := outbox.Add(ctx, tx, outbox.NewEvent{
+	return outbox.Add(ctx, tx, outbox.NewEvent{
 		Type: serviceInvited, AggregateType: "service_point_invitation", AggregateID: invitationID,
 		Key: invitationKey(invitationID), Payload: invitationPayload{InvitationID: invitationID},
 	})
-	return err
 }
 
 func invitationKey(invitationID string) string { return "invitation:" + invitationID }

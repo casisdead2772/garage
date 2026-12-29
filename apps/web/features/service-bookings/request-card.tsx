@@ -10,6 +10,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { BookingTimeText } from "@/features/booking/booking-time-text";
 import { DateTile } from "@/features/booking/date-tile";
 import { VisitHistory } from "@/features/booking/visit-history";
+import { ReportButton } from "@/features/reports/report-button";
 import { formatInterval, formatTimeZone } from "@/lib/booking-time";
 import { bookingStatus, isOpenRequest, type BookingRequest } from "@/lib/bookings";
 import { actionErrorText, isConflict } from "./action-error";
@@ -104,6 +105,7 @@ export function RequestCard({ request, pointId, timeZone, now }: {
           <Button size="sm" className="min-h-11" variant="ghost" disabled={mutation.isPending} onClick={() => openDialog("reject")}>Отклонить</Button>
         </div>
       )}
+      <ReportButton className="mr-2 mt-4" pointId={pointId} visit={{ booking_request_id: request.id }} status={request.status} startsAt={request.agreed_starts_at} timeZone={timeZone} now={now} />
       {(isOpen || isAgreedAhead) && (
         <Button size="sm" className="mt-2 min-h-11" variant="ghost" disabled={mutation.isPending} onClick={() => openDialog("cancel")}>{isAgreedAhead ? "Отменить запись" : "Отменить заявку"}</Button>
       )}

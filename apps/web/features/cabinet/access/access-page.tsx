@@ -60,7 +60,7 @@ function OwnerAccess({ point }: { point: ServiceProfilePoint }) {
   const reload = () => client.invalidateQueries({ queryKey: key });
 
   const invite = useMutation({
-    mutationFn: () => request(`${base}/invitations`, {
+    mutationFn: () => request<ServiceInvitation & { message_sent: boolean }>(`${base}/invitations`, {
       method: "POST",
       body: { phone: phone.trim(), role },
       messages: { 400: `Введите номер в международном формате, например ${appConfig.regional.phoneExample}`, 409: "У этого человека уже есть доступ или приглашение", 429: "Слишком много приглашений. Попробуйте завтра" },
@@ -100,6 +100,11 @@ function OwnerAccess({ point }: { point: ServiceProfilePoint }) {
           <Button type="submit" loading={invite.isPending}>Пригласить</Button>
         </form>
         <p className="mt-3 text-sm leading-6 text-muted">Мы отправим приглашение сообщением. Если оно не пришло, попросите человека войти на сайт по этому номеру и открыть «Мои сервисы».</p>
+        {invite.data && !invite.data.message_sent && (
+          <Alert tone="warning" className="mt-3" title="Сообщение не отправлено">
+            Приглашение для {invite.data.phone} действует, но лимит сообщений исчерпан. Попросите человека войти на сайт по этому номеру и открыть «Мои сервисы».
+          </Alert>
+        )}
         {invite.isError && <Alert className="mt-3">{errorText(invite.error)}</Alert>}
       </Card>
 

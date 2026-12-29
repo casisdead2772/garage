@@ -1,6 +1,6 @@
 # Garage: product and usability plan
 
-Written 2026-12-24 from the code, a running local stack and the owner's requirements. Nothing here is implemented unless it is listed under "Already in place". Screen names are quoted in Russian because the interface is in Russian.
+Written 2026-12-24 from the code, a running local stack and the owner's requirements. Updated 2026-12-29. What is implemented is listed under "Already in place"; other sections describe the target. Screen names are quoted in Russian because the interface is in Russian.
 
 ## 1. The core loop
 
@@ -39,14 +39,12 @@ Proposed defaults, used below unless changed:
 
 | Area | State |
 |---|---|
-| Booking | Select of a garage car exists, the first car is preselected, name and phone are filled in. The booking stores only a text description, not the car itself. |
-| Garage | Cars, work and fuel records, costs, reminders by date or mileage. A new record can be linked to a reminder and move it. |
-| Claims | An application with a comment, approved by hand in the admin panel. No code is sent. |
-| Creating a service | Only an administrator can do it (`POST /api/v1/admin/service-points`). |
-| Access roles | `owner`, `manager` and `staff` exist in the database. There is no screen or endpoint to manage them. |
-| Work reports | Tables `work_orders`, `work_order_items`, `work_order_documents` and `visits` exist. No code uses them. |
-| Notifications | Table `outbox_events` exists. Nothing writes to it or sends from it. |
-| Reference data | Migration 000013 loads the makes and works with aliases; `make seed` loads demo services, accounts, garage and bookings. |
+| Connecting a service | Creating a service, claiming a card with a phone code, appeals with documents, access for managers and staff. |
+| Booking | By time and by day (section 10a), requests for another time, moving and cancelling. A booking keeps the link to the garage car. |
+| Garage | Cars, work, fuel, documents, attachments, costs, reminders by date or mileage, a history link for a buyer. |
+| Work reports | Manual report, photo with mock recognition, sending to the driver, transfer to the garage, moving reminders, corrections (section 10). |
+| Notifications | Outbox worker; in-app, SMS and Telegram channels; reminders of visits and maintenance. |
+| Search | Aliases, typing mistakes, request parsing, suggestions, "сегодня" by real free time, symptoms, nearest time on the cards, a test set. |
 
 ## 4. Connecting a service
 
@@ -212,7 +210,11 @@ Parse the text into parts, then search by parts: make, model, work, district or 
 
 ### Step 3: rank by usefulness
 
-Exact offer with a price, then make, free time soon, distance, open now, verified, complete card. Paid placement, if it ever appears, is labelled and separate.
+The order has three layers, so that a new reason to prefer a service extends the search instead of changing it:
+
+1. **Relevance:** how well the service answers the request. An offer with a price, then the work, the make and the name; also "рядом" and "недорого" when they were asked for.
+2. **Quality:** distance, free time soon, open now, verified, complete card; reviews later. Each signal is a number from 0 to 1 with a weight in `config.yaml`. All of them together weigh less than one point of relevance, so they only order equally relevant services. Free time changes the order only within one page of results.
+3. **Promotion (not built):** one or two places labelled "Реклама", only for services that match the query. Payment never enters the score.
 
 ### Step 4: go further
 
@@ -295,6 +297,8 @@ Intervals are always editable and shown as a suggestion, with a note to follow t
 
 ## 10. Work report from a photo
 
+Built, with mock recognition. A real recogniser is still to come.
+
 ### Flow
 
 1. The mechanic opens today's visit and presses **"Готово"**. The camera opens.
@@ -329,39 +333,31 @@ Without a photo the same screen works by hand: the booked work is already in the
 
 A visit without a booking is found by the phone number. If the customer has no account, the report waits and appears after they sign in with that number.
 
-## 10a. Booking by day (not started, needs a decision)
+## 10a. Booking by day
 
 **Owner's point (2026-12-24):** this is not a haircut. Apart from an oil change or tyres, most jobs take longer than an hour, so hour slots do not fit. A client should be able to bring the car on Tuesday, possibly for the whole day.
 
-### Proposal: two kinds of booking, chosen per offer
+### Two kinds of booking, switched on per service
 
-| | By time | By day |
+| | By day | By time |
 |---|---|---|
-| For | Oil, tyres, washing, inspection, diagnostics | Repairs, body work, transmission, anything with an unknown duration |
-| Client chooses | Day and start time | Day, and when to bring the car: a drop-off window such as 8:00-10:00 |
-| What it takes | Its length on one post | One of the places for cars that day, not particular hours |
-| Client sees | "Вторник, 10:00, около 1 часа" | "Вторник, привезти с 8:00 до 10:00. Когда забрать, сервис сообщит" |
-| Several days | No | Yes: the service sets or extends the expected day of return |
+| For | Repairs, body work, anything with an unknown duration | Oil, tyres, washing, inspection, diagnostics |
+| Client chooses | A day; the service sets the drop-off window | Day and start time |
+| What it takes | One of the places for cars that day | Its length on one post |
+| Service sets | Cars per weekday and the drop-off window | Hours, slot length, and which slots are open |
 
-- The service sets **how many cars it takes per day** for day bookings, for each weekday. Closed by default, like the hours.
-- The kind of booking is a property of the offer, with a default from the type of work, which the service can change.
-- "Другая работа, опишу в комментарии" is by day, because nobody knows the duration.
-- After the inspection the service sends the price and the expected return; the client agrees. The stages fit the work report: accepted, in work, ready, returned.
-- Notices: "Машина готова" matters more here than a reminder two hours before.
+- Both kinds may be on together. In the cabinet the day block comes first and the time block below it.
+- A day booking is confirmed at once while places are left. The client picks one day.
+- The service sets the expected day of return after the inspection; the booking then takes a place on each day.
+- Switching time booking off keeps the saved hours.
+- Not built: the kind of booking per offer, and agreeing on the price after the inspection.
 
 ### Data and rules
 
-- Protection against too many cars on one day must hold under concurrency. A count in Go alone is not enough. Option: numbered places per day with a unique constraint on (point, date, place); a booking over several days takes a place on each of them.
-- A post that is busy with hourly bookings and the places for the day are counted separately at first. The service decides how to divide its capacity.
+- Places are numbered per day with a unique constraint on (point, date, place), so a day cannot be overfilled under concurrency.
+- Posts for hourly bookings and places for the day are counted separately. The service decides how to divide its capacity.
 - Hourly bookings keep `booking_resource_intervals` and its exclusion constraint.
 - The date is a local date of the service, without a time zone conversion.
-
-### Questions
-
-1. Are the two kinds enough, or do small services want only days, with no hours at all?
-2. Does a day booking confirm itself while places are left, or does the service always confirm?
-3. May the client choose several possible days, so that the service picks one?
-4. Who sets the length of a job in days: the offer in advance, or the service after the inspection?
 
 ## 11. Order of work
 
@@ -374,10 +370,10 @@ Each stage is useful by itself and ends with a check in the browser.
 | 2. Search basics | Aliases, typing mistakes, Polish letters, suggestions, test set | All queries of the test set except the Polish ones give the expected result, no accidental matches |
 | 3. Link the car | `garage_vehicle_id` and plate in booking, make and work selects, default intervals | A booking made with a garage car keeps the link |
 | 4. Notifications | Outbox worker, Buggregator, SMS codes, Telegram for services | A booking reaches the service within seconds |
-| 5. Work report | Manual report, then the photo with the mock, transfer to the garage | Photo to garage record in under a minute; the reminder moves |
+| 5. Work report (done, recognition is a mock) | Manual report, then the photo with the mock, transfer to the garage | Photo to garage record in under a minute; the reminder moves |
 | 6. Garage extras | Documents, attachments, deletion, costs, history for sale | |
-| 6a. Booking by day | Section 10a, after the questions there are answered | A repair can be booked for a day without choosing an hour, and a day cannot be overfilled |
-| 7. Search further | Request parsing, ranking by free time, symptoms | Fewer searches with no results |
+| 6a. Booking by day (done) | Section 10a | A repair can be booked for a day without choosing an hour, and a day cannot be overfilled |
+| 7. Search further (done) | Request parsing, ranking by free time, symptoms | Fewer searches with no results |
 
 Stage 0 is first because stages 1, 3 and 5 put more personal data behind endpoints that are open today: creating, confirming and cancelling bookings and `/api/v1/local/*` need no sign-in. A booking is also attached to an account by the phone number typed in the form.
 

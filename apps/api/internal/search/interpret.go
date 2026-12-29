@@ -47,6 +47,8 @@ type Part struct {
 	Options []Option `json:"options,omitempty"`
 	// QueryWithout is the query text without this part, ready to search again.
 	QueryWithout string `json:"query_without"`
+	// LikelyCause is set when the work was guessed from a symptom. It completes "Похоже на ...".
+	LikelyCause string `json:"likely_cause,omitempty"`
 
 	apply func(*Plan)
 }
@@ -59,6 +61,8 @@ type Interpretation struct {
 	Ignored []string `json:"ignored,omitempty"`
 	// NeedsLocation is set when "рядом" was asked without coordinates.
 	NeedsLocation bool `json:"needs_location,omitempty"`
+	// OpenToday is set when nobody has free time today and the services open today are shown instead.
+	OpenToday bool `json:"open_today,omitempty"`
 
 	name    string
 	cheap   bool
@@ -305,10 +309,12 @@ func (v *vocabulary) Interpret(ctx context.Context, lookup Lookup, text string) 
 	if err := v.resolve(ctx, lookup, in.tokens); err != nil {
 		return nil, err
 	}
-	conditions := []string{PartMake, PartHours, PartCheap, PartNear}
+	conditions := []string{PartMake, PartToday, PartHours, PartCheap, PartNear}
 	in.match(append(conditions, PartCategory, PartArea), 2, v.maxLength)
 	in.match(append(conditions, PartArea), 1, 1)
+	in.matchSymptom()
 	in.match([]string{PartWork}, 1, v.maxLength)
+	in.dropGuess()
 	in.match([]string{PartCategory}, 1, 1)
 	// "сервис bmw замена масла": the work says more than the kind of service.
 	if in.has(PartWork) {
@@ -331,16 +337,19 @@ func (in *interpreter) has(kinds ...string) bool {
 
 func (in *interpreter) discard(kind string) {
 	for index := len(in.parts) - 1; index >= 0; index-- {
-		if in.parts[index].Type != kind {
-			continue
+		if in.parts[index].Type == kind {
+			in.discardAt(index)
 		}
-		in.parts = slices.Delete(in.parts, index, index+1)
-		for _, t := range in.tokens {
-			if t.part == index {
-				t.part, t.ignored = -1, true
-			} else if t.part > index {
-				t.part--
-			}
+	}
+}
+
+func (in *interpreter) discardAt(index int) {
+	in.parts = slices.Delete(in.parts, index, index+1)
+	for _, t := range in.tokens {
+		if t.part == index {
+			t.part, t.ignored = -1, true
+		} else if t.part > index {
+			t.part--
 		}
 	}
 }
@@ -440,6 +449,8 @@ func (in *interpreter) take(found *meaning, window []*token) {
 		part.apply = func(plan *Plan) { plan.Categories = append(plan.Categories, found.value) }
 	case PartHours:
 		part.apply = func(plan *Plan) { plan.Hours = append(plan.Hours, found.value) }
+	case PartToday:
+		part.apply = func(plan *Plan) { plan.Today = true }
 	case PartCheap:
 		part.apply = func(plan *Plan) { plan.Cheap = true }
 	case PartNear:
@@ -604,7 +615,10 @@ func tagGroup(tags []*dictionary.Tag, typed []string) TagGroup {
 	}
 	group.Offer = anyQuery(phrases)
 	// All typed words in any order: "Сезонная замена шин, балансировка и хранение" mentions "хранение шин".
-	group.Mention = anyQuery(append(phrases, "("+strings.Join(typed, " & ")+")"))
+	if len(typed) > 0 {
+		phrases = append(phrases, "("+strings.Join(typed, " & ")+")")
+	}
+	group.Mention = anyQuery(phrases)
 	return group
 }
 
@@ -636,6 +650,9 @@ func (i *Interpretation) plan() Plan {
 			part.apply(&plan)
 		}
 	}
+	if i.OpenToday {
+		plan.Hours = append(plan.Hours, HoursToday)
+	}
 	return plan
 }
 
@@ -653,12 +670,12 @@ func (i *Interpretation) relaxable() []int {
 	}
 	subjects := count(PartWork, PartMake, PartArea, PartAddress, PartCategory, PartText)
 	var result []int
-	for _, kind := range []string{PartHours, PartText, PartAddress, PartArea, PartMake, PartWork} {
+	for _, kind := range []string{PartToday, PartHours, PartText, PartAddress, PartArea, PartMake, PartWork} {
 		for index := len(i.Parts) - 1; index >= 0; index-- {
 			if i.Parts[index].Type != kind {
 				continue
 			}
-			if kind != PartHours && subjects < 2 || kind == PartHours && subjects < 1 {
+			if subjects < 1 || subjects < 2 && kind != PartToday && kind != PartHours {
 				continue
 			}
 			// Every service of a district is not an answer to "ремонт турбины мокотув".
@@ -667,6 +684,24 @@ func (i *Interpretation) relaxable() []int {
 			}
 			result = append(result, index)
 		}
+	}
+	return result
+}
+
+type relaxation struct {
+	index     int
+	openToday bool
+}
+
+// relaxations are the ways to get results, tried in order. Most services do not show their free
+// time, so without it those that are open today are still the best answer to "сегодня".
+func (i *Interpretation) relaxations() []relaxation {
+	var result []relaxation
+	for _, index := range i.relaxable() {
+		if i.Parts[index].Type == PartToday {
+			result = append(result, relaxation{index: index, openToday: true})
+		}
+		result = append(result, relaxation{index: index})
 	}
 	return result
 }

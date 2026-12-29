@@ -34,6 +34,12 @@ CROSS JOIN LATERAL (
 INSERT INTO local_booking_schedule_settings (booking_resource_id, time_zone, slot_duration_minutes)
 SELECT resource_id, time_zone, slot_minutes FROM demo_post;
 
+-- Repairs are booked by day at 1 and 2, inspections and tyres are not.
+INSERT INTO day_booking_settings (auto_service_point_id, is_enabled, places, drop_off_from, drop_off_until)
+SELECT id, true, CASE n WHEN 1 THEN '{2,2,2,2,2,0,0}'::smallint[] ELSE '{3,3,3,3,2,0,0}' END, '08:00', '10:00'
+FROM demo_point WHERE n IN (1, 2)
+ON CONFLICT DO NOTHING;
+
 -- 101 was created by its owner in the cabinet, so it is claimed but not verified.
 -- 102 is hidden by an administrator.
 CREATE TEMP TABLE demo_card ON COMMIT DROP AS

@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { SectionHeader } from "@/components/ui/card";
 import { EmptyState, Skeleton } from "@/components/ui/states";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { NewReports } from "@/features/reports/my-reports";
 import { ApiError, errorText } from "@/lib/api-client";
 import { fetchMyBookings, myBookingsKey } from "./api";
 import { VisitCard } from "./visit-card";
@@ -55,6 +56,7 @@ export function MyBookingsApp() {
             {errorText(query.error)}
           </Alert>
         )}
+        {groups && <NewReports />}
         {isEmpty && (
           <EmptyState
             className="bg-white"

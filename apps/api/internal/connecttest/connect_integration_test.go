@@ -498,8 +498,17 @@ func TestAccessRules(t *testing.T) {
 	// A number without an account waits until somebody signs in with it.
 	futurePhone := e.phone()
 	invitation := e.call(owner, "POST", base+"/invitations", fmt.Sprintf(`{"phone":%q,"role":"staff"}`, futurePhone), http.StatusCreated)
+	if invitation["message_sent"] != true {
+		t.Fatalf("the first invitation: %v", invitation)
+	}
 	e.call(owner, "DELETE", base+"/invitations/"+invitation["id"].(string), "", http.StatusNoContent)
 	e.call(owner, "DELETE", base+"/invitations/"+invitation["id"].(string), "", http.StatusNotFound)
+	// The daily limit for one number: the invitation works, and the owner is told to pass it on.
+	invitation = e.call(owner, "POST", base+"/invitations", fmt.Sprintf(`{"phone":%q,"role":"staff"}`, futurePhone), http.StatusCreated)
+	if invitation["message_sent"] != false {
+		t.Fatalf("a repeated invitation: %v", invitation)
+	}
+	e.call(owner, "DELETE", base+"/invitations/"+invitation["id"].(string), "", http.StatusNoContent)
 
 	// Only the owner manages access; strangers do not learn that the card has a cabinet.
 	for _, check := range []struct {

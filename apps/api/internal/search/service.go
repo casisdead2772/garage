@@ -26,6 +26,9 @@ type Store interface {
 	Lookup
 	// Search returns a page and, when there are more results, the position of its last item.
 	Search(ctx context.Context, query Query, plan Plan, at time.Time) (Page, *Position, error)
+	// Bookable returns the best matches that take bookings for a time or a day. It ignores the cursor
+	// and FreeIDs.
+	Bookable(ctx context.Context, query Query, plan Plan, at time.Time, limit int) ([]Candidate, error)
 	Count(ctx context.Context, query Query, plan Plan, at time.Time) (int, error)
 	SuggestServices(ctx context.Context, words []string, limit int) ([]ServiceSuggestion, error)
 	SuggestStreets(ctx context.Context, words []string, limit int) ([]StreetSuggestion, error)
@@ -40,6 +43,7 @@ type Service struct {
 	store      Store
 	dictionary Dictionary
 	now        func() time.Time
+	freeTime   FreeTime // nil when unknown
 
 	mu         sync.Mutex
 	vocabulary *vocabulary
@@ -109,22 +113,22 @@ func (s *Service) List(ctx context.Context, query Query) (Page, error) {
 		if query.Cursor.Dropped >= len(interpretation.Parts) {
 			return Page{}, errInvalidCursor
 		}
-		interpretation.dropped = query.Cursor.Dropped
+		interpretation.dropped, interpretation.OpenToday = query.Cursor.Dropped, query.Cursor.OpenToday
 	}
-	page, position, err := s.store.Search(ctx, query, plan(), at)
+	page, position, err := s.search(ctx, query, plan(), at)
 	if err != nil {
 		return Page{}, err
 	}
 	if page.Total == 0 && query.Cursor == nil {
-		for _, index := range interpretation.relaxable() {
-			interpretation.dropped = index
-			if page, position, err = s.store.Search(ctx, query, plan(), at); err != nil {
+		for _, step := range interpretation.relaxations() {
+			interpretation.dropped, interpretation.OpenToday = step.index, step.openToday
+			if page, position, err = s.search(ctx, query, plan(), at); err != nil {
 				return Page{}, err
 			}
 			if page.Total > 0 {
 				break
 			}
-			interpretation.dropped = -1
+			interpretation.dropped, interpretation.OpenToday = -1, false
 		}
 		if page.Total == 0 {
 			if page.Limiting, err = s.limitingFilter(ctx, query, plan(), at); err != nil {
@@ -147,7 +151,8 @@ func (s *Service) List(ctx context.Context, query Query) (Page, error) {
 	if position != nil {
 		encoded, err := EncodeCursor(Cursor{
 			Version: CursorVersion, FilterHash: filterHash, At: at.Unix(), Dropped: interpretation.dropped,
-			Score: position.Score, DistanceMeters: position.DistanceMeters, ID: position.ID,
+			OpenToday: interpretation.OpenToday,
+			Score:     position.Score, DistanceMeters: position.DistanceMeters, ID: position.ID,
 		})
 		if err != nil {
 			return Page{}, err
@@ -181,7 +186,7 @@ func (s *Service) limitingFilter(ctx context.Context, query Query, plan Plan, at
 		}
 		wider := query
 		candidate.clear(&wider)
-		total, err := s.store.Count(ctx, wider, plan, at)
+		total, err := s.count(ctx, wider, plan, at)
 		if err != nil {
 			return nil, err
 		}

@@ -130,7 +130,10 @@ func newTestEnv(t *testing.T) *testEnv {
 	}
 	t.Cleanup(pool.Close)
 	e := &testEnv{t: t, pool: pool, fake: newFakeChannels(t)}
+	// Rows that tests of other packages left behind would be sent here too: the
+	// worker looks at the whole database.
 	e.exec(`DELETE FROM outbox_events`)
+	e.exec(`DELETE FROM ownership_appeals`)
 	e.pointID = e.scalar(`
 		INSERT INTO auto_service_points (name, category, location, booking_mode, time_zone)
 		VALUES ('Сервис Тест', 'car_repair', ST_SetSRID(ST_MakePoint(21, 52), 4326)::geography, 'both', 'Europe/Warsaw')

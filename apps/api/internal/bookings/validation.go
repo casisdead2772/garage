@@ -11,7 +11,7 @@ func (input *createBookingInput) normalize() error {
 	if err := normalizeVisitTarget(&input.AutoServicePointID, &input.ServiceID, input.Comment); err != nil {
 		return err
 	}
-	if err := validateFutureStart(input.StartsAt); err != nil {
+	if err := validateStartOrDate(input.StartsAt, input.Date); err != nil {
 		return err
 	}
 	return input.createCustomerInput.normalize()
@@ -86,7 +86,14 @@ func (input *moveBookingInput) normalize() error {
 	if err := validateVersion(input.Version); err != nil {
 		return err
 	}
-	return validateFutureStart(input.StartsAt)
+	return validateStartOrDate(input.StartsAt, input.Date)
+}
+
+func (input *extendBookingInput) normalize() error {
+	if _, err := time.Parse(time.DateOnly, input.LastDay); err != nil {
+		return badRequest("last_day must be a date as YYYY-MM-DD")
+	}
+	return validateVersion(input.Version)
 }
 
 func (input *acceptRequestInput) normalize() error {
@@ -134,6 +141,21 @@ func validateFutureInterval(startsAt, endsAt time.Time) error {
 func validateFutureStart(startsAt time.Time) error {
 	if !startsAt.After(time.Now()) {
 		return badRequest("starts_at must be in the future")
+	}
+	return nil
+}
+
+// validateStartOrDate accepts either a time or a day. Whether the day is still
+// open is decided by the availability of the service.
+func validateStartOrDate(startsAt time.Time, date string) error {
+	if date == "" {
+		return validateFutureStart(startsAt)
+	}
+	if !startsAt.IsZero() {
+		return badRequest("Send either starts_at or date")
+	}
+	if _, err := time.Parse(time.DateOnly, date); err != nil {
+		return badRequest("date must be a date as YYYY-MM-DD")
 	}
 	return nil
 }

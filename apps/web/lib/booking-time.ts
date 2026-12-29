@@ -108,6 +108,30 @@ export function formatInterval(startsAt: string, endsAt: string, timeZone: strin
     : `${start} — ${formatDate(endsAt, timeZone)}, ${formatTime(endsAt, timeZone)}`;
 }
 
+/** The last day of a stay that ends at the midnight after it, YYYY-MM-DD. */
+export function lastDayKey(endsAt: string, timeZone: string): string {
+  return toZonedInput(Date.parse(endsAt) - 1, timeZone).slice(0, 10);
+}
+
+/** "пт, 5 марта 2027 г., привезти с 08:00 до 10:00". */
+export function formatDropOff(startsAt: string, dropOffUntil: string, timeZone: string): string {
+  return `${formatDate(startsAt, timeZone)}, привезти с ${formatTime(startsAt, timeZone)} до ${formatTime(dropOffUntil, timeZone)}`;
+}
+
+/** The day when the car should be ready, or null when it is the day of the visit itself. */
+export function formatReadyDay(startsAt: string, endsAt: string, timeZone: string): string | null {
+  return lastDayKey(endsAt, timeZone) === zonedDateKey(startsAt, timeZone)
+    ? null
+    : formatDate(new Date(Date.parse(endsAt) - 1).toISOString(), timeZone);
+}
+
+/** Text of a visit of either kind; dropOffUntil is set for a booking by day. */
+export function formatVisit(startsAt: string, endsAt: string, timeZone: string, dropOffUntil?: string | null): string {
+  if (!dropOffUntil) return formatInterval(startsAt, endsAt, timeZone);
+  const ready = formatReadyDay(startsAt, endsAt, timeZone);
+  return formatDropOff(startsAt, dropOffUntil, timeZone) + (ready ? `. Срок готовности: ${ready}` : "");
+}
+
 /** Zone name with the offset in force at the given moment, for example "Europe/Warsaw, GMT+2". */
 export function formatTimeZone(timeZone: string, at: string): string {
   const offset = new Intl.DateTimeFormat("en-US", { timeZoneName: "shortOffset", timeZone })

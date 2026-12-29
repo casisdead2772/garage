@@ -40,6 +40,20 @@ func DefaultSearchWeights() SearchWeights {
 	return SearchWeights{Name: 20, VehicleMake: 20, Work: 20, Text: 20}
 }
 
+// SearchQuality orders equally relevant services. The weights are relative to each other. The
+// fields are those of search.QualityWeights.
+type SearchQuality struct {
+	Distance     float64 `yaml:"distance"`
+	FreeTime     float64 `yaml:"free_time"`
+	OpenNow      float64 `yaml:"open_now"`
+	Verified     float64 `yaml:"verified"`
+	CompleteCard float64 `yaml:"complete_card"`
+}
+
+func DefaultSearchQuality() SearchQuality {
+	return SearchQuality{Distance: 30, FreeTime: 20, OpenNow: 10, Verified: 6, CompleteCard: 4}
+}
+
 type Config struct {
 	Port            int
 	DatabaseURL     string
@@ -52,6 +66,7 @@ type Config struct {
 	UploadDir         string
 	PrivateDir        string
 	SearchWeights     SearchWeights
+	SearchQuality     SearchQuality
 	Currency          string
 	TimeZone          string
 	Location          *time.Location
@@ -80,6 +95,7 @@ type fileConfig struct {
 	} `yaml:"regional"`
 	Search struct {
 		Weights SearchWeights `yaml:"weights"`
+		Quality SearchQuality `yaml:"quality"`
 	} `yaml:"search"`
 	Notifications struct {
 		PublicURL   string `yaml:"public_url"`
@@ -99,6 +115,7 @@ func defaultFileConfig() fileConfig {
 	cfg.Regional.Currency = DefaultCurrency
 	cfg.Regional.TimeZone = DefaultTimeZone
 	cfg.Search.Weights = DefaultSearchWeights()
+	cfg.Search.Quality = DefaultSearchQuality()
 	cfg.Notifications.PublicURL = DefaultPublicURL
 	cfg.Notifications.TelegramURL = DefaultTelegramURL
 	return cfg
@@ -131,6 +148,7 @@ func Load(path string) (*Config, error) {
 		UploadDir:         strings.TrimSpace(values.UploadDir),
 		PrivateDir:        strings.TrimSpace(values.PrivateDir),
 		SearchWeights:     values.Search.Weights,
+		SearchQuality:     values.Search.Quality,
 		Currency:          strings.ToUpper(strings.TrimSpace(values.Regional.Currency)),
 		TimeZone:          strings.TrimSpace(values.Regional.TimeZone),
 		PublicURL:         strings.TrimRight(strings.TrimSpace(values.Notifications.PublicURL), "/"),
@@ -161,7 +179,7 @@ func Load(path string) (*Config, error) {
 		return nil, fmt.Errorf("invalid regional.time_zone %q: %w", cfg.TimeZone, err)
 	}
 	cfg.Location = location
-	if err := validateSearchWeights(cfg.SearchWeights); err != nil {
+	if err := validateSearchWeights(cfg.SearchWeights, cfg.SearchQuality); err != nil {
 		return nil, err
 	}
 	if cfg.DatabaseURL == "" {
@@ -236,12 +254,18 @@ func insideDir(parent, child string) bool {
 	return err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator))
 }
 
-func validateSearchWeights(weights SearchWeights) error {
+func validateSearchWeights(weights SearchWeights, quality SearchQuality) error {
 	for name, value := range map[string]float64{
 		"search.weights.name":         weights.Name,
 		"search.weights.vehicle_make": weights.VehicleMake,
 		"search.weights.work":         weights.Work,
 		"search.weights.text":         weights.Text,
+
+		"search.quality.distance":      quality.Distance,
+		"search.quality.free_time":     quality.FreeTime,
+		"search.quality.open_now":      quality.OpenNow,
+		"search.quality.verified":      quality.Verified,
+		"search.quality.complete_card": quality.CompleteCard,
 	} {
 		if math.IsNaN(value) || math.IsInf(value, 0) || value < 0 {
 			return fmt.Errorf("%s must be a finite non-negative number", name)

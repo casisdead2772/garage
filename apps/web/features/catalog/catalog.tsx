@@ -19,6 +19,7 @@ import { FilterPanel } from "./filter-panel";
 import { DEFAULT_RADIUS_KM, panelFilterCount } from "./filters";
 import { RadiusSelect } from "./geo-fields";
 import { MapPane } from "./map/map-pane";
+import { useNearestSlot, useNearestSlots } from "./nearest-slots";
 import { PopularWorks } from "./popular-works";
 import { SearchHero } from "./search-hero";
 import { SearchNotes } from "./search-notes";
@@ -87,6 +88,8 @@ export function Catalog({ initial, renderedAt, loggedIn, popularWorks }: {
 
   const selectedId = selection?.key === key ? selection.id : null;
   const selected = (selectedId && (map.points.find((point) => point.id === selectedId) ?? items.find((point) => point.id === selectedId))) || null;
+  const nearestSlots = useNearestSlots(query.data?.pages ?? []);
+  const selectedNearest = useNearestSlot(selected);
   const select = useCallback(
     (id: string) => setSelection((current) => ({ id, key, version: (current?.version ?? 0) + 1 })),
     [key],
@@ -203,6 +206,7 @@ export function Catalog({ initial, renderedAt, loggedIn, popularWorks }: {
                       point={point}
                       vehicleId={vehicleId}
                       selected={point.id === selectedId}
+                      nearest={nearestSlots.get(point.id)}
                       renderedAt={renderedAt}
                       favorite={{
                         active: favorites.favoriteIds.has(point.id),
@@ -253,6 +257,7 @@ export function Catalog({ initial, renderedAt, loggedIn, popularWorks }: {
               total={total}
               fitKey={key}
               selected={selected}
+              nearest={selectedNearest}
               selectionVersion={selection?.version ?? 0}
               origin={filters.geo}
               renderedAt={renderedAt}

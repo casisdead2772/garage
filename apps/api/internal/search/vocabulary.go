@@ -19,6 +19,7 @@ const (
 	PartText     = "text"
 	PartPhone    = "phone"
 	PartHours    = "hours"
+	PartToday    = "today" // free time today, not only open doors
 	PartCheap    = "cheap"
 	PartNear     = "near"
 )
@@ -30,7 +31,8 @@ var conditionPhrases = []struct {
 	phrases     []string
 }{
 	{PartHours, HoursNow, []string{"открыто сейчас", "открыт сейчас", "открытые сейчас", "работает сейчас", "работают сейчас", "сейчас", "открыто", "открыт", "открытый", "open now"}},
-	{PartHours, HoursToday, []string{"сегодня", "открыто сегодня", "работает сегодня", "на сегодня"}},
+	{PartHours, HoursToday, []string{"открыто сегодня", "открыт сегодня", "работает сегодня", "работают сегодня"}},
+	{PartToday, "", []string{"сегодня", "свободно сегодня", "свободное время сегодня", "есть время сегодня", "сегодня вечером", "сегодня утром", "сегодня днем"}},
 	{PartHours, HoursTomorrow, []string{"завтра", "открыто завтра", "работает завтра"}},
 	{PartHours, HoursSaturday, []string{"суббота", "субботу", "работает в субботу", "открыто в субботу"}},
 	{PartHours, HoursSunday, []string{"воскресенье", "работает в воскресенье", "открыто в воскресенье"}},
@@ -95,6 +97,8 @@ type vocabulary struct {
 	words     []vocabularyWord
 	weak      map[string]struct{}
 	repair    map[string]struct{}
+	symptoms  []preparedSymptom
+	context   map[string]struct{} // stems of symptomContext
 }
 
 // phraseKey ignores the order of words and their endings.
@@ -136,6 +140,7 @@ func newVocabulary(snapshot *dictionary.Snapshot) *vocabulary {
 		stems:   make(map[string]struct{}),
 		weak:    make(map[string]struct{}),
 		repair:  make(map[string]struct{}),
+		context: make(map[string]struct{}),
 	}
 	// The order matters: of two equally close corrections the earlier word wins.
 	for _, tag := range snapshot.Works {
@@ -173,6 +178,7 @@ func newVocabulary(snapshot *dictionary.Snapshot) *vocabulary {
 			}
 		}
 	}
+	v.addSymptoms(snapshot.Works)
 	for _, word := range weakWords {
 		word = textmatch.Normalize(word)
 		v.addWord(word)

@@ -27,6 +27,10 @@ type CompletedWork struct {
 	CostMinor  *int64
 	Currency   string
 	Notes      string
+	// WorkOrderID and WorkOrderVersion name the service report behind the record;
+	// both are nil for a record of the driver.
+	WorkOrderID      *string
+	WorkOrderVersion *int
 	// Works are all works of the record; each may move a reminder.
 	Works []WorkItem
 }

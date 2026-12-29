@@ -90,7 +90,11 @@ type MaintenanceEntry struct {
 	// ReminderIDs lists every reminder this work moved; ReminderID is the first of them.
 	ReminderIDs []string     `json:"reminder_ids"`
 	Files       []StoredFile `json:"files"`
-	workGroup   string
+	// WorkOrderID is the service report that the record came from.
+	WorkOrderID *string `json:"work_order_id"`
+	// ServiceConfirmed: the facts are still the ones from that report.
+	ServiceConfirmed bool `json:"service_confirmed"`
+	workGroup        string
 }
 
 type MaintenanceReminder struct {

@@ -67,15 +67,18 @@ docker compose exec api bootstrap-admin -config /etc/garage/config.yaml -phone +
 - Errors: return `echo.NewHTTPError` with a client-safe message, or a wrapped error for a 500. `httpserver/errors.go` renders both into `{"error": {code, message, request_id}}`. `bookings` uses its own application errors, converted with `asHTTPError`.
 - Request bodies: decode with `request.JSON`, which rejects unknown fields and bodies over 16 KiB. Adding a field to a client therefore requires adding it to the API input first.
 - Auth: phone OTP, then an access token plus a rotating refresh token. `RequireAuth` reloads session, user status and roles from the database on each request; `RequireRoles` guards `/api/v1/admin/*`. Access to `/api/v1/service/*` depends on membership of the specific service point, not only on role.
-- Search: `internal/search` holds the query, cursor and ranking types; `internal/search/postgres` builds the SQL (full-text rank with weights from `config.yaml`, plus PostGIS distance).
+- Search: `internal/search` holds the query, cursor and ranking types; `internal/search/postgres` builds the SQL (weights come from `config.yaml`). The score has two layers: relevance, rounded to whole points (`query.go`), and quality signals such as distance or verification, which together stay below one point and only order equally relevant services. To prefer services for a new reason, add a signal to `qualitySignals` in `postgres/quality.go`, its weight to `search.QualityWeights` (with `Total`) and `config.SearchQuality`, and a case in `layers_integration_test.go`; leave the relevance alone. Symptom rules are in `symptoms.go`; free time comes from `bookings` through `WithFreeTime`, wired in `server.go`.
 - Tags: specializations ("works") and vehicle makes share the `tags` table, distinguished by `kind`. A service offer links to a work through `services.work_tag_id`.
 
 Booking:
 
 - Everything except reading free time requires auth. Drivers act on their own records under `/api/v1/my/*`; the service side is `/api/v1/service/points/:point_id/{bookings,booking-requests,booking-schedule}` and checks the membership role of that point. Someone without access gets 404.
-- Free time is computed on read from the booking hours saved by the service minus booked intervals. Without saved hours there is no free time. Public GETs must not write.
-- Overlaps are prevented in the database by the exclusion constraint on `booking_resource_intervals`. Go writes these rows: call `bookings.SyncBookedInterval` in the same transaction whenever the status, time or resource of a booking or request changes.
+- Free time is computed on read from the booking hours saved by the service minus booked intervals. Without saved hours, or with `auto_service_points.time_booking_enabled` off, there is no free time. Public GETs must not write.
+- Day booking is separate: `day_booking_settings` holds the cars per weekday and the drop-off window, and each booked day takes a numbered row in `booking_day_places`, whose unique constraint prevents overfilling. Create and move accept either `date` or `starts_at`.
+- Overlaps are prevented in the database by the exclusion constraint on `booking_resource_intervals`. Go writes these rows: call `bookings.SyncBookedInterval` in the same transaction whenever the status, time, days or resource of a booking or request changes; it keeps the day places too.
 - Tag moderation filtering is disabled in catalog and search (see the `TODO: Restore moderation filtering` comments).
+
+Work reports: `internal/workreports` covers the service side (`/api/v1/service/points/:point_id/work-reports`) and the driver side (`/api/v1/my/work-reports`). Sending completes the visit and writes `report.ready`; accepting records the work in the garage in one transaction and moves reminders, and repeated acceptance updates the same entry. The mock recogniser runs only in development and test.
 
 Notifications: domain code writes `outbox_events` in the transaction of the change; a worker inside the API process delivers them (in-app, SMS, Telegram) at least once.
 
@@ -92,7 +95,7 @@ The browser never calls the Go API directly. Route handlers in `app/api/**` act 
 - `lib/api-client.ts`: browser-side `apiRequest` for `/api/*`. API messages are in English, so it shows Russian texts by status; pass `messages` for context-specific ones.
 - In web, `/api/service/[...path]` and `/api/garage/[...path]` are catch-all proxies, so new API endpoints under those prefixes need no new route file. They export only specific HTTP methods.
 
-Web screens live in `features/{catalog,service,booking,my-bookings,service-bookings,cabinet,garage}`; `app/` holds routes and the site shell. Client data in web goes through TanStack Query with implicit refetching disabled. Admin renders data on the server and does not use it.
+Web screens live in `features/{catalog,service,booking,my-bookings,service-bookings,cabinet,garage,reports}`; `app/` holds routes and the site shell. Client data in web goes through TanStack Query with implicit refetching disabled. Admin renders data on the server and does not use it.
 
 UI primitives (Radix, cva, lucide icons) are in `components/ui`, theme tokens in `app/globals.css`. Web and admin share no package: `components/ui` and `lib/{cn,api-client,safe-next,session-refresh}.ts` are copies, so apply changes to both.
 

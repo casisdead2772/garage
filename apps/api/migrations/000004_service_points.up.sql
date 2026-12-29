@@ -31,6 +31,8 @@ CREATE TABLE auto_service_points (
     price_category text CHECK (price_category IN ('economy', 'medium', 'premium')),
     booking_mode text NOT NULL DEFAULT 'none'
         CHECK (booking_mode IN ('none', 'slots', 'request', 'both')),
+    -- Switches free time off without losing the saved booking hours.
+    time_booking_enabled boolean NOT NULL DEFAULT true,
     claim_status text NOT NULL DEFAULT 'unclaimed'
         CHECK (claim_status IN ('unclaimed', 'pending', 'claimed')),
     verification_status text NOT NULL DEFAULT 'unverified'

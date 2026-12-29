@@ -35,8 +35,21 @@ export async function fetchWithSession(path: string, init: RequestInit) {
   return { upstream, refreshed };
 }
 
+const FILE_HEADERS = ["content-type", "content-disposition", "content-length", "cache-control", "x-content-type-options"];
+
+/** Private photos and documents are binary and must not pass through text. */
+function fileResponse(upstream: Response): NextResponse {
+  const response = new NextResponse(upstream.body, { status: upstream.status });
+  for (const name of FILE_HEADERS) {
+    const value = upstream.headers.get(name);
+    if (value) response.headers.set(name, value);
+  }
+  return response;
+}
+
 export async function protectedResponse(upstream: Response, refreshed: AuthResponse | null) {
-  const response = new NextResponse(upstream.status === 204 ? null : await upstream.text(), {
+  const isFile = upstream.ok && /^(image\/|application\/pdf)/.test(upstream.headers.get("content-type") ?? "");
+  const response = isFile ? fileResponse(upstream) : new NextResponse(upstream.status === 204 ? null : await upstream.text(), {
     status: upstream.status,
     headers: { "content-type": upstream.headers.get("content-type") ?? "application/json" },
   });

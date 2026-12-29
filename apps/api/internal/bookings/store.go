@@ -20,7 +20,7 @@ const servicePointColumns = `
 `
 
 const bookingSelect = `
-	SELECT b.id::text, b.auto_service_point_id::text, b.booking_resource_id::text,
+	SELECT b.id::text, b.kind, b.drop_off_until, b.auto_service_point_id::text, COALESCE(b.booking_resource_id::text, ''),
 		COALESCE(b.service_id::text, ''), b.client_id::text,
 		b.customer_name, b.customer_phone, b.garage_vehicle_id::text, b.vehicle_description,
 		b.vehicle_plate, b.comment,
@@ -50,7 +50,7 @@ const bookingRequestSelect = `
 func scanBooking(row pgx.Row) (Booking, error) {
 	var item Booking
 	err := row.Scan(
-		&item.ID, &item.AutoServicePointID, &item.BookingResourceID,
+		&item.ID, &item.Kind, &item.DropOffUntil, &item.AutoServicePointID, &item.BookingResourceID,
 		&item.ServiceID, &item.ClientID, &item.CustomerName, &item.CustomerPhone,
 		&item.GarageVehicleID, &item.VehicleDescription, &item.VehiclePlate, &item.Comment,
 		&item.StartsAt, &item.EndsAt, &item.Status, &item.CancellationReason,

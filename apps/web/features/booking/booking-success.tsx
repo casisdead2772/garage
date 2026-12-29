@@ -28,6 +28,7 @@ export function BookingSuccess({ created, timeZone, offerSaveVehicle, onReset }:
   const isBooking = created.kind === "booking";
   const startsAt = isBooking ? created.value.starts_at : created.value.desired_starts_at;
   const endsAt = isBooking ? created.value.ends_at : created.value.desired_ends_at;
+  const dropOffUntil = isBooking ? created.value.drop_off_until : null;
   const vehicle = [item.vehicle_description, item.vehicle_plate].filter(Boolean).join(", ");
   return (
     <Card className="mt-7 sm:p-9">
@@ -38,9 +39,10 @@ export function BookingSuccess({ created, timeZone, offerSaveVehicle, onReset }:
       <div className="mt-4 grid gap-1 rounded-2xl bg-canvas p-4 text-sm leading-6">
         <p className="break-words font-semibold">{item.service_point_name}</p>
         {item.service_point_address && <p className="break-words text-muted">{item.service_point_address}</p>}
-        <BookingTimeText className="mt-2" startsAt={startsAt} endsAt={endsAt} timeZone={timeZone} />
+        <BookingTimeText className="mt-2" startsAt={startsAt} endsAt={endsAt} dropOffUntil={dropOffUntil} timeZone={timeZone} />
         <p className="mt-2 break-words text-muted">{[item.service_name || OTHER_WORK_LABEL, vehicle].filter(Boolean).join(" · ")}</p>
       </div>
+      {dropOffUntil && <Alert className="mt-4" tone="info" title="Когда забрать машину">Сервис назовёт срок после осмотра. Он появится в «Моих записях».</Alert>}
       {!isBooking && (
         <Alert className="mt-4" tone="info" title="Время ещё не подтверждено">
           Сервис подтвердит заявку или предложит другое время. Ответ появится в «Моих записях».
@@ -48,7 +50,7 @@ export function BookingSuccess({ created, timeZone, offerSaveVehicle, onReset }:
       )}
       <div className="mt-4 flex flex-wrap gap-2">
         <Button asChild size="sm" className="min-h-11" variant="secondary"><a href={routeUrl(item)} target="_blank" rel="noreferrer"><Navigation className="size-4" aria-hidden="true" />Маршрут</a></Button>
-        {isBooking && <Button size="sm" className="min-h-11" variant="secondary" onClick={() => downloadCalendar(item, startsAt, endsAt)}><CalendarPlus className="size-4" aria-hidden="true" />В календарь</Button>}
+        {isBooking && <Button size="sm" className="min-h-11" variant="secondary" onClick={() => downloadCalendar(item, startsAt, dropOffUntil ?? endsAt)}><CalendarPlus className="size-4" aria-hidden="true" />В календарь</Button>}
         {item.service_point_phone && <Button asChild size="sm" className="min-h-11" variant="secondary"><a href={phoneUrl(item.service_point_phone)}><Phone className="size-4" aria-hidden="true" />Позвонить</a></Button>}
       </div>
       {offerSaveVehicle && item.vehicle_description && <SaveVehicle car={item.vehicle_description} plate={item.vehicle_plate} />}

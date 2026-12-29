@@ -31,6 +31,10 @@ type visit struct {
 	Vehicle     string
 	Reason      string
 	Zone        *time.Location
+	// A booking by day has a drop-off window, and EndsAt is the midnight after
+	// the day when the car should be ready.
+	DropOffUntil *time.Time
+	EndsAt       time.Time
 }
 
 // visitSelect joins both kinds of visits. For a request the start is the time
@@ -38,17 +42,19 @@ type visit struct {
 const visitSelect = `
 	SELECT v.record, v.id::text, v.point_id::text, v.client_id::text, v.status, v.version,
 		v.starts_at, v.updated_at, COALESCE(s.name, ''), COALESCE(NULLIF(p.name_ru, ''), p.name),
-		v.vehicle, v.reason, p.time_zone
+		v.vehicle, v.reason, p.time_zone, v.drop_off_until, v.ends_at
 	FROM (
 		SELECT 'booking' AS record, id, auto_service_point_id AS point_id, client_id, status, version,
 			lower(time_range) AS starts_at, updated_at, service_id, vehicle_description AS vehicle,
-			cancellation_reason AS reason
+			cancellation_reason AS reason, drop_off_until, upper(time_range) AS ends_at
 		FROM bookings
 		UNION ALL
 		SELECT 'booking_request', id, auto_service_point_id, client_id, status, version,
 			lower(CASE status WHEN 'confirmed' THEN agreed_time_range WHEN 'proposed' THEN proposed_time_range
 				ELSE desired_time_range END),
-			updated_at, service_id, vehicle_description, decision_comment
+			updated_at, service_id, vehicle_description, decision_comment, NULL,
+			upper(CASE status WHEN 'confirmed' THEN agreed_time_range WHEN 'proposed' THEN proposed_time_range
+				ELSE desired_time_range END)
 		FROM booking_requests
 	) v
 	JOIN auto_service_points p ON p.id = v.point_id
@@ -59,7 +65,8 @@ func scanVisit(row pgx.CollectableRow) (visit, error) {
 	var item visit
 	var zone string
 	err := row.Scan(&item.Record, &item.ID, &item.PointID, &item.ClientID, &item.Status, &item.Version,
-		&item.StartsAt, &item.ChangedAt, &item.ServiceName, &item.PointName, &item.Vehicle, &item.Reason, &zone)
+		&item.StartsAt, &item.ChangedAt, &item.ServiceName, &item.PointName, &item.Vehicle, &item.Reason, &zone,
+		&item.DropOffUntil, &item.EndsAt)
 	if err != nil {
 		return visit{}, err
 	}

@@ -35,6 +35,8 @@ export function groupVisits(bookings: Booking[], requests: BookingRequest[], now
   const groups: VisitGroups = { proposals: [], upcoming: [], past: [] };
   for (const visit of visits) {
     if (visit.item.status === "proposed") groups.proposals.push(visit);
+    // A car left for a day stays here until the service closes the visit, also when it is late.
+    else if (visit.kind === "booking" && visit.item.kind === "day" && visit.item.status === "confirmed") groups.upcoming.push(visit);
     // An unanswered request stays here after its time: it still needs a decision.
     else if (visit.item.status === "pending") groups.upcoming.push(visit);
     else if (visit.item.status === "confirmed" && Date.parse(visit.endsAt) > now) groups.upcoming.push(visit);
@@ -50,6 +52,9 @@ export function hint(visit: Visit, now: number): string | null {
     return isPast
       ? "Время прошло, а сервис не ответил. Выберите другое время или отмените заявку."
       : "Ждём ответа сервиса. Он подтвердит время или предложит другое.";
+  }
+  if (visit.kind === "booking" && visit.item.kind === "day" && visit.item.status === "confirmed" && isPast) {
+    return Date.parse(visit.endsAt) > now ? "Машина в сервисе. Если срок изменится, он появится здесь." : "Срок готовности прошёл. Уточните у сервиса, когда забрать машину.";
   }
   if (visit.item.status === "proposed" && isPast) return "Предложенное время уже прошло. Выберите другое.";
   return null;

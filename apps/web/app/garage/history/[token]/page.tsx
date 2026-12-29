@@ -72,6 +72,7 @@ function History({ history }: { history: SharedHistory }) {
               </p>
               <div className="min-w-0">
                 <p className="break-words font-bold leading-6">{entry.title}</p>
+                {entry.service_confirmed && <p className="text-sm font-semibold leading-6 text-success">Подтверждено сервисом</p>}
                 {entry.notes && <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-6 text-muted">{entry.notes}</p>}
               </div>
               {show.show_prices && <p className="text-sm font-bold leading-6">{formatMoney(entry.cost_minor ?? null, history.currency)}</p>}
@@ -79,7 +80,7 @@ function History({ history }: { history: SharedHistory }) {
           ))}
         </ol>
       )}
-      <p className="mt-6 text-xs leading-5 text-muted">Записи внёс владелец автомобиля, Garage их не проверял. Срок действия ссылки: {formatDay(history.expires_at)}</p>
+      <p className="mt-6 text-xs leading-5 text-muted">Записи с отметкой «Подтверждено сервисом» взяты из отчётов автосервисов. Остальные внёс владелец, Garage их не проверял. Срок действия ссылки: {formatDay(history.expires_at)}</p>
     </Card>
   );
 }

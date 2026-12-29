@@ -8,7 +8,7 @@ BEGIN
     SELECT string_agg(rule || ': ' || rows, '; ') INTO broken FROM (
         SELECT 'confirmed visits without the same booked interval' AS rule, count(*) AS rows FROM (
             SELECT b.id FROM bookings b LEFT JOIN booking_resource_intervals i ON i.booking_id = b.id
-            WHERE b.id::text LIKE 'b0000000-%' AND b.status = 'confirmed'
+            WHERE b.id::text LIKE 'b0000000-%' AND b.status = 'confirmed' AND b.kind = 'time'
                 AND (i.id IS NULL OR i.time_range <> b.time_range OR i.booking_resource_id <> b.booking_resource_id)
             UNION ALL
             SELECT r.id FROM booking_requests r LEFT JOIN booking_resource_intervals i ON i.booking_request_id = r.id
@@ -22,8 +22,14 @@ BEGIN
         WHERE (i.booking_id::text LIKE 'b0000000-%' OR i.booking_request_id::text LIKE 'b1000000-%')
             AND COALESCE(b.status, r.status) <> 'confirmed'
         UNION ALL
+        SELECT 'confirmed bookings by day without a place on each day', count(*) FROM bookings b
+        JOIN auto_service_points p ON p.id = b.auto_service_point_id
+        WHERE b.id::text LIKE 'b0000000-%' AND b.kind = 'day' AND b.status = 'confirmed'
+            AND (upper(b.time_range) AT TIME ZONE p.time_zone)::date - (lower(b.time_range) AT TIME ZONE p.time_zone)::date
+                <> (SELECT count(*) FROM booking_day_places d WHERE d.booking_id = b.id)
+        UNION ALL
         SELECT 'visits outside booking hours', count(*) FROM (
-            SELECT auto_service_point_id, time_range FROM bookings WHERE id::text LIKE 'b0000000-%'
+            SELECT auto_service_point_id, time_range FROM bookings WHERE id::text LIKE 'b0000000-%' AND kind = 'time'
             UNION ALL
             SELECT auto_service_point_id, unnest(ARRAY[desired_time_range, proposed_time_range, agreed_time_range])
             FROM booking_requests WHERE id::text LIKE 'b1000000-%'
@@ -43,6 +49,12 @@ BEGIN
             SELECT r.id FROM booking_requests r LEFT JOIN booking_request_status_history h ON h.booking_request_id = r.id AND h.version = r.version
             WHERE r.id::text LIKE 'b1000000-%' AND h.to_status IS DISTINCT FROM r.status
         ) h WHERE EXISTS (SELECT 1 FROM demo_visit)
+        UNION ALL
+        SELECT 'work reports without lines, with a wrong total or without a visit', count(*) FROM work_orders o
+        WHERE o.id::text LIKE 'e5000000-%' AND (
+            o.total_minor IS DISTINCT FROM (SELECT sum(i.total_minor) FROM work_order_items i WHERE i.work_order_id = o.id)
+            OR NOT EXISTS (SELECT 1 FROM visits v WHERE v.work_order_id = o.id)
+        )
         UNION ALL
         SELECT 'saved booking hours of a service without an active member', count(*)
         FROM local_booking_schedule_settings s JOIN booking_resources r ON r.id = s.booking_resource_id

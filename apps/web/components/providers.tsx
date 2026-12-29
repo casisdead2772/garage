@@ -9,7 +9,7 @@ export function Providers({ children }: { children: ReactNode }) {
     defaultOptions: {
       queries: {
         staleTime: 30_000,
-        // Reading booking slots writes to the database, so nothing refetches implicitly.
+        // A form or a list must not change under the hands of the person, so nothing refetches implicitly.
         refetchOnWindowFocus: false,
         refetchOnReconnect: false,
         retry: (count, error) => count < 1 && !(error instanceof ApiError && error.status >= 400 && error.status < 500),

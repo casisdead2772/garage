@@ -1,10 +1,7 @@
-import { NextResponse } from "next/server";
-import { setAuthCookies } from "@/lib/auth";
 import { fetchWithSession, protectedResponse } from "@/lib/protected-api";
 
 /** A file of 10 MiB plus the multipart envelope. The API checks the exact limit. */
 const MAX_BODY_BYTES = 11 * 1024 * 1024;
-const FILE_HEADERS = ["content-type", "content-disposition", "content-length", "cache-control", "x-content-type-options"];
 
 async function proxy(request: Request, { params }: { params: Promise<{ path: string[] }> }) {
   const { path } = await params;
@@ -19,16 +16,7 @@ async function proxy(request: Request, { params }: { params: Promise<{ path: str
       headers: body?.byteLength ? { "content-type": request.headers.get("content-type") ?? "application/json" } : undefined,
       body: body?.byteLength ? body : undefined,
     });
-    if (path[0] !== "files" || request.method !== "GET" || !upstream.ok) return protectedResponse(upstream, refreshed);
-
-    // Attachments are binary and must not pass through text.
-    const response = new NextResponse(upstream.body, { status: upstream.status });
-    for (const name of FILE_HEADERS) {
-      const value = upstream.headers.get(name);
-      if (value) response.headers.set(name, value);
-    }
-    if (refreshed) setAuthCookies(response, refreshed);
-    return response;
+    return protectedResponse(upstream, refreshed);
   } catch {
     return Response.json({ error: { message: "Не удалось связаться с API" } }, { status: 502 });
   }

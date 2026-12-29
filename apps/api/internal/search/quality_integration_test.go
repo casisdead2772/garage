@@ -32,6 +32,9 @@ type qualityCase struct {
 	Relaxed string    `json:"relaxed"`
 	Options []string  `json:"options"`
 	Near    []float64 `json:"near"`
+	// Cause is a part of the explanation of a symptom. Without it no symptom may be recognised.
+	Cause     string `json:"cause"`
+	OpenToday bool   `json:"open_today"`
 }
 
 // newQualityService searches a temporary database that holds only the mock services, so rows left
@@ -132,14 +135,54 @@ func loadMockServices(t *testing.T, pool *pgxpool.Pool) map[string]int {
 	return numbers
 }
 
+// addFreeTime opens online booking for the given mock services. The value is the number of days
+// until their first free time, counted from the fixed clock.
+func addFreeTime(t *testing.T, pool *pgxpool.Pool, service *search.Service, numbers map[string]int, days map[int]int) {
+	t.Helper()
+	ctx := context.Background()
+	var owner string
+	if err := pool.QueryRow(ctx, `INSERT INTO users (phone) VALUES ('+48600999001') RETURNING id::text`).Scan(&owner); err != nil {
+		t.Fatal(err)
+	}
+	for id, number := range numbers {
+		if _, ok := days[number]; !ok {
+			continue
+		}
+		if _, err := pool.Exec(ctx, `
+			WITH point AS (
+				UPDATE auto_service_points SET booking_mode = 'both' WHERE id = $1::uuid RETURNING id
+			), member AS (
+				INSERT INTO auto_service_point_memberships (auto_service_point_id, user_id, role) SELECT id, $2::uuid, 'owner' FROM point
+			), resource AS (
+				INSERT INTO booking_resources (auto_service_point_id, name, kind) SELECT id, 'Основной пост', 'post' FROM point RETURNING id
+			)
+			INSERT INTO schedules (booking_resource_id, weekday, opens_at, closes_at, time_zone, slot_duration_minutes)
+			SELECT id, day, '09:00', '18:00', 'Europe/Warsaw', 60 FROM resource, generate_series(0, 6) day`, id, owner); err != nil {
+			t.Fatal(err)
+		}
+	}
+	service.WithFreeTime(func(_ context.Context, ids []string, _ int) (map[string]search.NearestTime, error) {
+		result := make(map[string]search.NearestTime)
+		for _, id := range ids {
+			if offset, ok := days[numbers[id]]; ok {
+				result[id] = search.NearestTime{StartsAt: time.Date(2026, time.December, 23+offset, 16, 0, 0, 0, time.UTC), TimeZone: "Europe/Warsaw"}
+			}
+		}
+		return result, nil
+	})
+}
+
 func searchWeights() search.Weights {
 	weights := config.DefaultSearchWeights()
-	return search.Weights{Name: weights.Name, VehicleMake: weights.VehicleMake, Work: weights.Work, Text: weights.Text}
+	return search.Weights{Name: weights.Name, VehicleMake: weights.VehicleMake, Work: weights.Work, Text: weights.Text, Quality: search.QualityWeights(config.DefaultSearchQuality())}
 }
 
 func TestSearchQuality(t *testing.T) {
 	pool, service := newQualityService(t)
 	numbers := loadMockServices(t, pool)
+	// The oil change of 3 and the tyre fitting of 12 are free today, that of 15 only tomorrow. The
+	// others are open but show no free time.
+	addFreeTime(t, pool, service, numbers, map[int]int{3: 0, 12: 0, 15: 1})
 	contents, err := os.ReadFile("testdata/queries.json")
 	if err != nil {
 		t.Fatal(err)
@@ -203,6 +246,16 @@ func (c qualityCase) check(found []int, page search.Page) string {
 	}
 	if relaxed != c.Relaxed {
 		return fmt.Sprintf("relaxed %q, want %q", relaxed, c.Relaxed)
+	}
+	if page.Interpretation.OpenToday != c.OpenToday {
+		return fmt.Sprintf("open_today %v, want %v", page.Interpretation.OpenToday, c.OpenToday)
+	}
+	cause := ""
+	for _, part := range page.Interpretation.Parts {
+		cause += part.LikelyCause
+	}
+	if c.Cause == "" && cause != "" || !strings.Contains(cause, c.Cause) {
+		return fmt.Sprintf("the symptom means %q, want %q", cause, c.Cause)
 	}
 	for _, slug := range c.Options {
 		if len(page.Interpretation.Parts) != 1 || !slices.ContainsFunc(page.Interpretation.Parts[0].Options, func(option search.Option) bool { return option.Slug == slug }) {

@@ -1,0 +1,35 @@
+{
+  "complete": {
+    "status": "complete",
+    "lines": [
+      {"kind": "labor", "title": "Замена масла", "quantity": 1, "unit": "шт", "unit_price_minor": 12000, "confidence": 0.97},
+      {"kind": "part", "title": "Масло моторное 5W-30", "quantity": 4.5, "unit": "л", "unit_price_minor": 5200, "confidence": 0.93},
+      {"kind": "part", "title": "Фильтр масляный", "quantity": 1, "unit": "шт", "unit_price_minor": 4500, "confidence": 0.61}
+    ],
+    "total_minor": 39900,
+    "currency": "PLN",
+    "odometer_km": 120000,
+    "recommendations": "Проверить передние тормозные колодки через 5000 км.",
+    "confidence": {"total": 0.95, "odometer": 0.72, "recommendations": 0.88}
+  },
+  "partial": {
+    "status": "partial",
+    "lines": [
+      {"kind": "labor", "title": "Замена тормозных колодок", "quantity": 1, "unit": "шт", "unit_price_minor": 18000, "confidence": 0.64}
+    ],
+    "total_minor": 42000,
+    "currency": "PLN",
+    "odometer_km": null,
+    "recommendations": "",
+    "confidence": {"total": 0.55, "odometer": 0.1}
+  },
+  "unreadable": {
+    "status": "unreadable",
+    "lines": [],
+    "total_minor": null,
+    "currency": "",
+    "odometer_km": null,
+    "recommendations": "",
+    "confidence": {}
+  }
+}

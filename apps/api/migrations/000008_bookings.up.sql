@@ -55,10 +55,27 @@ CREATE TABLE local_booking_schedule_settings (
     updated_at timestamptz NOT NULL DEFAULT now()
 );
 
+-- Booking by day: the client leaves the car in the drop-off window, and the service says later when
+-- it is ready. Times are in the time zone of the card.
+CREATE TABLE day_booking_settings (
+    auto_service_point_id uuid PRIMARY KEY REFERENCES auto_service_points(id) ON DELETE CASCADE,
+    is_enabled boolean NOT NULL,
+    -- Cars per weekday, Monday first.
+    places smallint[] NOT NULL
+        CHECK (cardinality(places) = 7 AND array_position(places, NULL) IS NULL AND 0 <= ALL (places) AND 50 >= ALL (places)),
+    drop_off_from time NOT NULL,
+    drop_off_until time NOT NULL,
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    CHECK (drop_off_from < drop_off_until)
+);
+
+-- A booking takes either time of a resource or, with kind 'day', one place on each of its days. Its
+-- time_range then goes from the start of the drop-off window to the midnight after the last day.
 CREATE TABLE bookings (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     auto_service_point_id uuid NOT NULL REFERENCES auto_service_points(id) ON DELETE RESTRICT,
-    booking_resource_id uuid NOT NULL REFERENCES booking_resources(id) ON DELETE RESTRICT,
+    kind text NOT NULL DEFAULT 'time' CHECK (kind IN ('time', 'day')),
+    booking_resource_id uuid REFERENCES booking_resources(id) ON DELETE RESTRICT,
     service_id uuid REFERENCES services(id) ON DELETE RESTRICT,
     client_id uuid NOT NULL REFERENCES users(id),
     customer_name text NOT NULL,
@@ -68,6 +85,7 @@ CREATE TABLE bookings (
     vehicle_plate text NOT NULL DEFAULT '',
     comment text NOT NULL DEFAULT '',
     time_range tstzrange NOT NULL,
+    drop_off_until timestamptz,
     status text NOT NULL DEFAULT 'confirmed'
         CHECK (status IN ('confirmed', 'cancelled', 'completed', 'no_show')),
     cancellation_reason text NOT NULL DEFAULT '',
@@ -85,6 +103,11 @@ CREATE TABLE bookings (
         ON DELETE SET NULL (garage_vehicle_id),
     CHECK (NOT isempty(time_range)),
     CHECK (lower_inc(time_range) AND NOT upper_inc(time_range)),
+    CONSTRAINT bookings_occupies_check CHECK (
+        (kind = 'time' AND booking_resource_id IS NOT NULL AND drop_off_until IS NULL)
+        OR (kind = 'day' AND booking_resource_id IS NULL AND drop_off_until IS NOT NULL
+            AND drop_off_until > lower(time_range) AND drop_off_until < upper(time_range))
+    ),
     CHECK (
         (status = 'cancelled' AND cancelled_at IS NOT NULL)
         OR (status <> 'cancelled' AND cancelled_at IS NULL)
@@ -102,6 +125,19 @@ CREATE INDEX bookings_garage_vehicle_idx
 -- The notification scheduler looks for confirmed visits of the next day across all services.
 CREATE INDEX bookings_confirmed_start_idx
     ON bookings (lower(time_range)) WHERE status = 'confirmed';
+
+-- Numbered places of a day. The unique key keeps two bookings from taking the last place at the same
+-- moment. The API writes the rows together with booking_resource_intervals.
+CREATE TABLE booking_day_places (
+    auto_service_point_id uuid NOT NULL,
+    day date NOT NULL,
+    place integer NOT NULL CHECK (place > 0),
+    booking_id uuid NOT NULL,
+    PRIMARY KEY (auto_service_point_id, day, place),
+    UNIQUE (booking_id, day),
+    FOREIGN KEY (booking_id, auto_service_point_id)
+        REFERENCES bookings(id, auto_service_point_id) ON DELETE CASCADE
+);
 
 CREATE TABLE booking_requests (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

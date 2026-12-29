@@ -27,11 +27,42 @@ var (
 // longTime is always in the zone of the service: that is where the car has to be.
 func longTime(value time.Time, zone *time.Location) string {
 	local := value.In(zone)
-	return fmt.Sprintf("%s, %d %s, %s", weekdays[local.Weekday()], local.Day(), months[local.Month()-1], local.Format("15:04"))
+	return longDay(local) + ", " + local.Format("15:04")
 }
 
 func shortTime(value time.Time, zone *time.Location) string {
 	return value.In(zone).Format("02.01 в 15:04")
+}
+
+// window is the drop-off window of a booking by day. The length comes from the
+// current state, because the event has only the start.
+func (v visit) window(startsAt time.Time) string {
+	until := startsAt.Add(v.DropOffUntil.Sub(v.StartsAt))
+	return "с " + startsAt.In(v.Zone).Format("15:04") + " до " + until.In(v.Zone).Format("15:04")
+}
+
+// longStart tells when to bring the car.
+func (v visit) longStart(startsAt time.Time) string {
+	if v.DropOffUntil == nil {
+		return longTime(startsAt, v.Zone)
+	}
+	return longDay(startsAt.In(v.Zone)) + ", привезти " + v.window(startsAt)
+}
+
+func (v visit) shortStart(startsAt time.Time) string {
+	if v.DropOffUntil == nil {
+		return shortTime(startsAt, v.Zone)
+	}
+	return startsAt.In(v.Zone).Format("02.01") + ", привезти " + v.window(startsAt)
+}
+
+// readyDay is the last day of a booking by day.
+func (v visit) readyDay() time.Time {
+	return v.EndsAt.Add(-time.Nanosecond).In(v.Zone)
+}
+
+func longDay(local time.Time) string {
+	return fmt.Sprintf("%s, %d %s", weekdays[local.Weekday()], local.Day(), months[local.Month()-1])
 }
 
 func longDate(value time.Time) string {
@@ -61,7 +92,7 @@ func cut(value string, limit int) string {
 // serviceText tells the service what a client did. It names the work and the
 // car but not the client: the name and the phone stay in the cabinet.
 func serviceText(kind string, event outbox.Visit, v visit) message {
-	when, short := longTime(event.StartsAt, v.Zone), shortTime(event.StartsAt, v.Zone)
+	when, short := v.longStart(event.StartsAt), v.shortStart(event.StartsAt)
 	title, sms := "", ""
 	body := lines(when, cut(v.ServiceName, 80), cut(v.Vehicle, 80), cut(v.PointName, 80))
 	switch kind {
@@ -77,7 +108,7 @@ func serviceText(kind string, event outbox.Visit, v visit) message {
 			title, sms = "Клиент просит другое время", "Клиент просит время "+short
 		}
 		if event.PreviousStartsAt != nil {
-			body = lines("Стало: "+when, "Было: "+longTime(*event.PreviousStartsAt, v.Zone), cut(v.ServiceName, 80), cut(v.Vehicle, 80), cut(v.PointName, 80))
+			body = lines("Стало: "+when, "Было: "+v.longStart(*event.PreviousStartsAt), cut(v.ServiceName, 80), cut(v.Vehicle, 80), cut(v.PointName, 80))
 		}
 	default:
 		title, sms = "Клиент отменил запись", "Клиент отменил запись "+short
@@ -86,7 +117,7 @@ func serviceText(kind string, event outbox.Visit, v visit) message {
 }
 
 func clientText(kind string, event outbox.Visit, v visit) message {
-	when, short := longTime(event.StartsAt, v.Zone), shortTime(event.StartsAt, v.Zone)
+	when, short := v.longStart(event.StartsAt), v.shortStart(event.StartsAt)
 	point := cut(v.PointName, 80)
 	pointShort := cut(v.PointName, 30)
 	result := message{Body: lines(point, when, cut(v.ServiceName, 80)), Path: "/bookings"}
@@ -97,6 +128,10 @@ func clientText(kind string, event outbox.Visit, v visit) message {
 	switch kind {
 	case outbox.BookingCreated:
 		result.Title = "Вы записаны"
+	case outbox.BookingExtended:
+		result.Title = "Машина будет готова " + longDay(v.readyDay())
+		result.Short = pointShort + ": машина будет готова " + v.readyDay().Format("02.01")
+		result.Body = lines(point, cut(v.ServiceName, 80), cut(v.Vehicle, 80))
 	case outbox.RequestCreated:
 		result.Title = "Заявка отправлена"
 		result.Body = lines(result.Body, "Сервис подтвердит время или предложит другое.")
@@ -119,15 +154,18 @@ func clientText(kind string, event outbox.Visit, v visit) message {
 // move the message to the day of the visit.
 func reminderText(v visit, now time.Time) message {
 	visitAt, today := v.StartsAt.In(v.Zone), now.In(v.Zone)
-	title := "Визит " + longTime(v.StartsAt, v.Zone)
+	title, visitText := "Визит "+v.longStart(v.StartsAt), "визит в "+visitAt.Format("15:04")
+	if v.DropOffUntil != nil {
+		visitText = "привезите машину " + v.window(v.StartsAt)
+	}
 	switch {
 	case sameDay(visitAt, today):
-		title = "Сегодня визит в " + visitAt.Format("15:04")
+		title = "Сегодня " + visitText
 	case sameDay(visitAt, today.AddDate(0, 0, 1)):
-		title = "Завтра визит в " + visitAt.Format("15:04")
+		title = "Завтра " + visitText
 	}
 	return message{
-		Title: title, Body: lines(cut(v.PointName, 80), longTime(v.StartsAt, v.Zone), cut(v.ServiceName, 80)),
+		Title: title, Body: lines(cut(v.PointName, 80), v.longStart(v.StartsAt), cut(v.ServiceName, 80)),
 		Short: title + ", " + cut(v.PointName, 30), Path: "/bookings",
 	}
 }
@@ -147,6 +185,9 @@ func morningText(items []visit) message {
 			break
 		}
 		line := item.StartsAt.In(item.Zone).Format("15:04")
+		if item.DropOffUntil != nil {
+			line += "–" + item.DropOffUntil.In(item.Zone).Format("15:04") + " на день"
+		}
 		if details := strings.TrimSpace(strings.Trim(cut(item.ServiceName, 50)+", "+cut(item.Vehicle, 50), ", ")); details != "" {
 			line += " " + details
 		}

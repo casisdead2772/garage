@@ -160,7 +160,8 @@ func (e *testEnv) invite(pointID, phone string) string {
 			RETURNING id::text`, pointID, phone).Scan(&id); err != nil {
 			return err
 		}
-		return AddInvitation(ctx, tx, id, pointID, phone)
+		_, err := AddInvitation(ctx, tx, id, pointID, phone)
+		return err
 	})
 	return id
 }

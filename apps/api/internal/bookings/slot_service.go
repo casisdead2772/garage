@@ -30,16 +30,23 @@ func (s *service) ListSlots(ctx context.Context, pointID string, query slotQuery
 	})
 }
 
-// ListMoveSlots returns start times for an existing booking of this client.
+// ListMoveSlots returns start times or, for a booking by day, days for an
+// existing booking of this client.
 func (s *service) ListMoveSlots(ctx context.Context, userID, bookingID string, query slotQuery) (SlotsResponse, error) {
 	booking, err := loadBooking(ctx, s.pool, bookingID, clientScope(userID), false)
 	if err != nil {
 		return SlotsResponse{}, err
 	}
-	return s.slotsResponse(ctx, booking.AutoServicePointID, slotSearch{
+	response, err := s.slotsResponse(ctx, booking.AutoServicePointID, slotSearch{
 		from: query.from, to: query.to, limit: query.limit,
 		minutes: booking.durationMinutes(), ignoreBookingID: booking.ID,
 	})
+	if booking.Kind == KindDay {
+		response.Items = []Slot{}
+	} else {
+		response.Days = []Day{}
+	}
+	return response, err
 }
 
 func (s *service) slotsResponse(ctx context.Context, pointID string, search slotSearch) (SlotsResponse, error) {
@@ -53,7 +60,7 @@ func (s *service) slotsResponse(ctx context.Context, pointID string, search slot
 	}
 	search.now = time.Now()
 	return SlotsResponse{
-		Items: point.freeSlots(search), Services: services,
+		Items: point.freeSlots(search), Days: point.freeDays(search.now, search.ignoreBookingID), Services: services,
 		TimeZone: point.timeZone, SlotDurationMinutes: point.slotMinutes,
 	}, nil
 }
@@ -84,19 +91,46 @@ func requestedMinutes(ctx context.Context, db dbQuerier, pointID, serviceID stri
 	return minutes, nil
 }
 
-// placeBooking finds a resource for the job. The lock serializes bookings of one service, so a
-// second resource is used when the first has just been taken.
-func placeBooking(ctx context.Context, tx pgx.Tx, pointID string, startsAt time.Time, minutes int, ignoreBookingID string) (string, interval, error) {
+// visitPlan is the wish of a client: a start time, or a date when it is set.
+type visitPlan struct {
+	startsAt        time.Time
+	minutes         int
+	date            string
+	days            int
+	ignoreBookingID string // the booking that is being moved
+}
+
+// placement is what a booking occupies. A booking by day has a drop-off window
+// and no resource.
+type placement struct {
+	interval
+	resourceID   string
+	dropOffUntil *time.Time
+}
+
+func (p placement) kind() string {
+	if p.dropOffUntil != nil {
+		return KindDay
+	}
+	return KindTime
+}
+
+// placeBooking finds a resource or a day for the job. The lock serializes bookings of one service, so
+// a second resource is used when the first has just been taken.
+func placeBooking(ctx context.Context, tx pgx.Tx, pointID string, plan visitPlan) (placement, error) {
 	if err := lockBookingPoint(ctx, tx, pointID); err != nil {
-		return "", interval{}, err
+		return placement{}, err
 	}
 	point, err := loadPointAvailability(ctx, tx, pointID)
 	if err != nil {
-		return "", interval{}, err
+		return placement{}, err
 	}
-	resource, occupied, err := point.place(time.Now(), startsAt, minutes, ignoreBookingID)
+	if plan.date != "" {
+		return point.placeDay(time.Now(), plan.date, plan.days, plan.ignoreBookingID)
+	}
+	resource, occupied, err := point.place(time.Now(), plan.startsAt, plan.minutes, plan.ignoreBookingID)
 	if err != nil {
-		return "", interval{}, err
+		return placement{}, err
 	}
-	return resource.id, occupied, nil
+	return placement{interval: occupied, resourceID: resource.id}, nil
 }

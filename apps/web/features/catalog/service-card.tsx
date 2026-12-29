@@ -10,6 +10,7 @@ import VerificationBadge from "@/app/components/verification-badge";
 import { Button } from "@/components/ui/button";
 import { bookingActionLabel,
   CATEGORY_LABELS,
+  isBookable,
   onlineBookingLabel,
   displayName,
   formatAddress,
@@ -21,6 +22,7 @@ import { bookingActionLabel,
 import { cn } from "@/lib/cn";
 import { bookingPath, formatOfferDuration, formatOfferPrice } from "@/lib/service-offers";
 import { servicePointImageUrl } from "@/lib/service-point-image";
+import { NearestSlotText, type NearestSlot } from "./nearest-slots";
 import type { CatalogItem } from "./search-types";
 
 const VISIBLE_TAGS = 4;
@@ -39,12 +41,13 @@ export type CardFavorite = {
 };
 
 /** The name link covers the whole card; other controls sit above it. */
-export function ServiceCard({ point, vehicleId, selected, favorite, renderedAt, onShowOnMap }: {
+export function ServiceCard({ point, vehicleId, selected, favorite, nearest, renderedAt, onShowOnMap }: {
   point: CatalogItem;
   /** Garage car to book with. */
   vehicleId?: string;
   selected: boolean;
   favorite: CardFavorite;
+  nearest?: NearestSlot;
   renderedAt: number;
   onShowOnMap: (pointId: string) => void;
 }) {
@@ -52,7 +55,7 @@ export function ServiceCard({ point, vehicleId, selected, favorite, renderedAt, 
   const distance = formatDistance(point.distance_meters);
   const works = point.tags.filter((tag) => tag.kind !== "vehicle_make");
   const makes = point.tags.filter((tag) => tag.kind === "vehicle_make");
-  const bookable = point.online_booking !== "none";
+  const bookable = isBookable(point);
 
   return (
     <article className={cn("relative rounded-2xl border bg-white p-4 transition-[border-color,box-shadow] hover:border-edge hover:shadow-card sm:p-5", selected ? "border-brand ring-1 ring-brand" : "border-line")}>
@@ -77,6 +80,7 @@ export function ServiceCard({ point, vehicleId, selected, favorite, renderedAt, 
             {distance && <strong className="mr-2 whitespace-nowrap font-semibold" title="По прямой от выбранной точки">{distance}</strong>}
             <span className="text-muted">{formatAddress(point.address, point.city) || "Адрес не указан"}</span>
           </p>
+          {nearest && <NearestSlotText slot={nearest} />}
         </div>
       </div>
 
@@ -102,7 +106,7 @@ export function ServiceCard({ point, vehicleId, selected, favorite, renderedAt, 
       <div className="mt-4 flex flex-wrap items-center gap-2 sm:pl-[132px]">
         {bookable && (
           <Button asChild size="sm" className="relative z-10 min-h-11 text-sm">
-            <Link href={bookingPath(point.id, { serviceId: point.matched_offers[0]?.id, vehicleId })} title={onlineBookingLabel(point.online_booking)}><CalendarDays className="size-4 max-[389px]:hidden" aria-hidden="true" />{bookingActionLabel(point.online_booking)}</Link>
+            <Link href={bookingPath(point.id, { serviceId: point.matched_offers[0]?.id, vehicleId })} title={onlineBookingLabel(point)}><CalendarDays className="size-4 max-[389px]:hidden" aria-hidden="true" />{bookingActionLabel(point)}</Link>
           </Button>
         )}
         {point.phone && (

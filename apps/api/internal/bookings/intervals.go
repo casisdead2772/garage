@@ -13,10 +13,11 @@ const (
 	BookedByRequest BookedRecord = "request"
 )
 
-// SyncBookedInterval makes booking_resource_intervals match one booking or
-// request: a confirmed one occupies its time, any other status releases it.
-// Call it in the transaction of every change of the status, resource or time.
-// The exclusion constraint of the table refuses time that is already taken.
+// SyncBookedInterval makes booking_resource_intervals and booking_day_places
+// match one booking or request: a confirmed one occupies its time or its days,
+// any other status releases them. Call it in the transaction of every change of
+// the status, resource or time. The constraints of the tables refuse time and
+// places that are already taken.
 func SyncBookedInterval(ctx context.Context, db dbQuerier, record BookedRecord, id string) error {
 	reference, table, timeRange := "booking_id", "bookings", "time_range"
 	if record == BookedByRequest {
@@ -31,6 +32,9 @@ func SyncBookedInterval(ctx context.Context, db dbQuerier, record BookedRecord, 
 		WHERE id = $1::uuid AND status = 'confirmed' AND booking_resource_id IS NOT NULL
 	`, id); err != nil {
 		return fmt.Errorf("occupy booked interval: %w", err)
+	}
+	if record == BookedByBooking {
+		return syncDayPlaces(ctx, db, id)
 	}
 	return nil
 }

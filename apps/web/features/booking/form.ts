@@ -1,8 +1,8 @@
 import { ApiError, errorText } from "@/lib/api-client";
 import type { GarageVehicle } from "@/lib/garage";
 
-export type BookingMode = "slots" | "request";
-export type BookingField = "service" | "slot" | "startsAt" | "name" | "phone" | "comment";
+export type BookingMode = "day" | "slots" | "request";
+export type BookingField = "service" | "day" | "slot" | "startsAt" | "name" | "phone" | "comment";
 export type BookingErrors = Partial<Record<BookingField, string>>;
 
 /** Same rule as the API: E.164 after removing usual separators, 00 is accepted instead of +. */
@@ -35,6 +35,7 @@ export function isSlotGone(error: unknown): boolean {
 
 export function submitErrorText(error: unknown, mode: BookingMode): string {
   if (isSlotGone(error)) {
+    if (mode === "day") return "Этот день уже занят. Выберите другой: остальные данные сохранены.";
     return mode === "slots"
       ? "Это время уже недоступно. Выберите другое: остальные данные сохранены."
       : "Сервис не может принять заявку с такими данными. Обновите страницу или измените услугу и время.";

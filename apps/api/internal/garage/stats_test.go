@@ -14,7 +14,9 @@ func testDay(value string) time.Time {
 }
 
 func TestFuelStats(t *testing.T) {
-	full := func(km int, liters float64) FuelEntry { return FuelEntry{OdometerKm: km, Liters: liters, FullTank: true} }
+	full := func(km int, liters float64) FuelEntry {
+		return FuelEntry{OdometerKm: km, Liters: liters, FullTank: true}
+	}
 	part := func(km int, liters float64) FuelEntry { return FuelEntry{OdometerKm: km, Liters: liters} }
 	missed := func(entry FuelEntry) FuelEntry { entry.MissedPrevious = true; return entry }
 	for _, test := range []struct {

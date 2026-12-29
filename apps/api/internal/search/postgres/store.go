@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -21,7 +22,7 @@ const resultColumns = `
 		ST_Y(s.location::geometry), ST_X(s.location::geometry),
 		COALESCE(s.website, ''), COALESCE(s.opening_hours, ''),
 		COALESCE(s.description, ''), COALESCE(s.brand, ''), COALESCE(s.image_url, ''),
-		s.time_zone, COALESCE(s.price_category, ''), s.booking_mode, ` + onlinebooking.Column + `,
+		s.time_zone, COALESCE(s.price_category, ''), s.booking_mode, ` + onlinebooking.Column + `, ` + onlinebooking.DayColumn + `,
 		s.claim_status, s.verification_status, s.quality_flags,
 		COALESCE((
 			SELECT jsonb_agg(jsonb_build_object('kind', t.kind, 'slug', t.slug, 'name_ru', t.name_ru, 'level', t.work_level) ORDER BY t.name_ru)
@@ -86,6 +87,34 @@ func (s *Store) Count(ctx context.Context, query search.Query, plan search.Plan,
 		return 0, fmt.Errorf("count auto service points: %w", err)
 	}
 	return total, nil
+}
+
+func (s *Store) Bookable(ctx context.Context, query search.Query, plan search.Plan, at time.Time, limit int) ([]search.Candidate, error) {
+	tx, err := s.begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := scoring(ctx, tx); err != nil {
+		return nil, err
+	}
+	plan.FreeIDs = nil
+	sql, args := scoredPoints(query, plan, at)
+	rows, err := tx.Query(ctx, sql+fmt.Sprintf(`
+		SELECT s.id::text, COALESCE((%s -> 0 ->> 'duration_minutes')::integer, 0)
+		FROM scored JOIN auto_service_points s ON s.id = scored.id
+		WHERE (%s) IN ('slots', 'both') OR %s
+		ORDER BY scored.score DESC, scored.distance_meters, s.id
+		LIMIT %s
+	`, matchedOffers(plan, args), onlinebooking.Column, onlinebooking.DayColumn, args.add(limit)), args.values...)
+	if err != nil {
+		return nil, fmt.Errorf("find bookable auto service points: %w", err)
+	}
+	candidates, err := pgx.CollectRows(rows, pgx.RowToStructByPos[search.Candidate])
+	if err != nil {
+		return nil, fmt.Errorf("scan bookable auto service points: %w", err)
+	}
+	return candidates, nil
 }
 
 // pagePositions selects one point more than the limit, to know whether there is a next page.
@@ -171,7 +200,8 @@ func (s *Store) Search(ctx context.Context, query search.Query, plan search.Plan
 		if err := json.Unmarshal(offers, &point.MatchedOffers); err != nil {
 			return search.Page{}, nil, fmt.Errorf("decode matched offers: %w", err)
 		}
-		point.DistanceMeters = resultDistance(positions[index].DistanceMeters, query.Radius != nil)
+		point.Score = positions[index].Score
+		point.DistanceMeters = resultDistance(positions[index].DistanceMeters, query.Radius != nil, point.QualityFlags)
 		page.Items = append(page.Items, point)
 	}
 	if err := rows.Err(); err != nil {
@@ -180,8 +210,9 @@ func (s *Store) Search(ctx context.Context, query search.Query, plan search.Plan
 	return page, last, nil
 }
 
-func resultDistance(distance float64, hasGeoposition bool) *float64 {
-	if !hasGeoposition {
+// resultDistance is empty for a card placed at the centre of its city: the distance would be false.
+func resultDistance(distance float64, hasGeoposition bool, flags []string) *float64 {
+	if !hasGeoposition || slices.Contains(flags, "approximate_location") {
 		return nil
 	}
 	return &distance
@@ -196,7 +227,7 @@ func scanResult(row rowScanner, extraDest ...any) (search.Result, error) {
 		&result.Phone, &result.Address, &result.City,
 		&result.Latitude, &result.Longitude, &result.Website, &result.OpeningHours,
 		&result.Description, &result.Brand, &result.ImageURL,
-		&result.TimeZone, &result.PriceCategory, &result.BookingMode, &result.OnlineBooking,
+		&result.TimeZone, &result.PriceCategory, &result.BookingMode, &result.OnlineBooking, &result.DayBooking,
 		&result.ClaimStatus, &result.VerificationStatus, &result.QualityFlags, &tagsJSON,
 		&result.SourceURL, &result.SourceAttribution, &result.UpdatedAt, &openingHoursRulesJSON,
 	}

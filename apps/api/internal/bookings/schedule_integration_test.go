@@ -4,10 +4,12 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"testing"
 	"time"
 
 	"pasat/apps/api/internal/bookings"
+	"pasat/apps/api/internal/openinghours"
 )
 
 func TestLocalBookingStructuredScheduleAndReplacement(t *testing.T) {
@@ -178,7 +180,7 @@ func TestLocalBookingStructuredScheduleAndReplacement(t *testing.T) {
 		t.Fatalf("replacement schedule count = %d, want 2", scheduleCount)
 	}
 
-	// Switching off closes the time and leaves the records alone.
+	// Switching off closes the time, but keeps the hours and the records.
 	status, body = localAPIRequest(client, http.MethodDelete, scheduleURL, nil)
 	assertLocalStatus(t, status, body, http.StatusOK)
 	var closedSchedule bookings.LocalBookingSchedule
@@ -186,8 +188,8 @@ func TestLocalBookingStructuredScheduleAndReplacement(t *testing.T) {
 	if closedSchedule.IsEnabled || closedSchedule.OnlineBooking != "request" || closedSchedule.SlotDurationMinutes != 30 {
 		t.Fatalf("unexpected state after switching off: %s", body)
 	}
-	for weekday := range 7 {
-		assertScheduleRule(t, closedSchedule, weekday, true, "", "")
+	if !slices.ContainsFunc(closedSchedule.Rules, func(rule openinghours.Rule) bool { return !rule.IsClosed }) {
+		t.Fatalf("the saved hours are lost after switching off: %s", body)
 	}
 	assertIntervals(t, pool, fixture.pointID, 2)
 

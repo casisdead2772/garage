@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { Fuel, Pencil, Plus, Wrench } from "lucide-react";
+import { BadgeCheck, Fuel, Pencil, Plus, Wrench } from "lucide-react";
+import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -47,7 +48,14 @@ function History({ vehicle, onEdit }: SectionProps) {
             notes={entry.notes}
             files={entry.files}
             onEdit={() => onEdit({ kind: "entry", vehicle, entry })}
-          />
+          >
+            {entry.work_order_id && (
+              <p className="mt-1 flex flex-wrap items-center gap-x-3">
+                {entry.service_confirmed && <Badge tone="success"><BadgeCheck aria-hidden="true" />Подтверждено сервисом</Badge>}
+                <Link className="inline-flex min-h-11 items-center text-sm font-semibold text-brand underline-offset-4 hover:underline" href={`/bookings/reports/${entry.work_order_id}`}>Открыть отчёт</Link>
+              </p>
+            )}
+          </Record>
         )}
       </RecordList>
     </>

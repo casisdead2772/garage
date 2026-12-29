@@ -41,7 +41,7 @@ const (
 )
 
 var visitEvents = []string{
-	outbox.BookingCreated, outbox.BookingMoved, outbox.BookingCancelled,
+	outbox.BookingCreated, outbox.BookingMoved, outbox.BookingCancelled, outbox.BookingExtended,
 	outbox.RequestCreated, outbox.RequestConfirmed, outbox.RequestRejected, outbox.RequestProposed,
 	outbox.RequestAccepted, outbox.RequestMoved, outbox.RequestCancelled,
 }
@@ -62,6 +62,7 @@ type delivery struct {
 	Appeal   *appealPayload  `json:"appeal,omitempty"`
 
 	Invitation *invitationPayload `json:"invitation,omitempty"`
+	Report     *reportPayload     `json:"report,omitempty"`
 }
 
 type Options struct {
@@ -95,7 +96,7 @@ func NewDispatcher(pool *pgxpool.Pool, options Options, logger *slog.Logger) *Di
 
 // lanes keep a slow channel from delaying the others.
 func (d *Dispatcher) lanes() []outbox.Lane {
-	events := slices.Concat([]string{visitReminder, serviceMorning, outbox.MaintenanceDue, serviceInvited}, visitEvents, appealEvents)
+	events := slices.Concat([]string{visitReminder, serviceMorning, outbox.MaintenanceDue, serviceInvited, reportReady}, visitEvents, appealEvents)
 	return []outbox.Lane{
 		{Name: "events", Types: events, Workers: 1, Handle: d.expand},
 		{Name: "telegram", Types: []string{deliverTelegram}, Workers: 2, Handle: d.deliverTelegram},
@@ -111,6 +112,8 @@ func (d *Dispatcher) expand(ctx context.Context, event outbox.Event) error {
 		return d.expandMaintenance(ctx, event)
 	case serviceInvited:
 		return d.expandInvitation(ctx, event)
+	case reportReady:
+		return d.expandReport(ctx, event)
 	}
 	if slices.Contains(appealEvents, event.Type) {
 		return d.expandAppeal(ctx, event)
@@ -429,7 +432,8 @@ func (d *Dispatcher) visitMessage(ctx context.Context, item delivery, quiet quie
 		if v.Version != payload.Version {
 			return message{}, visit{}, outbox.Skip("the visit has changed since")
 		}
-		if now.After(payload.StartsAt.Add(lateChange)) {
+		// The car is at the service while its day of return changes.
+		if item.Kind != outbox.BookingExtended && now.After(payload.StartsAt.Add(lateChange)) {
 			return message{}, visit{}, outbox.Skip("the visit is in the past")
 		}
 	} else if reason := staleReminder(payload, v, now); reason != "" {

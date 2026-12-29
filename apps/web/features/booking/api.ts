@@ -41,8 +41,7 @@ export type BookingInput = CustomerFields & {
   auto_service_point_id: string;
   /** Empty when the comment describes another work. */
   service_id: string;
-  starts_at: string;
-};
+} & ({ starts_at: string } | { /** A whole day, YYYY-MM-DD. */ date: string });
 
 export type BookingRequestInput = CustomerFields & {
   auto_service_point_id: string;

@@ -34,6 +34,13 @@ type Invitation struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
+// createdInvitation tells the owner when the person has to be told in another
+// way: the number of messages is limited, the invitation itself works anyway.
+type createdInvitation struct {
+	Invitation
+	MessageSent bool `json:"message_sent"`
+}
+
 type accessList struct {
 	Members     []Member     `json:"members"`
 	Invitations []Invitation `json:"invitations"`

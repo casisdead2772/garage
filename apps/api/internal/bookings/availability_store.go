@@ -34,8 +34,12 @@ func loadAvailability(ctx context.Context, db dbQuerier, pointIDs []string) (map
 				SELECT r.id::text FROM booking_resources r
 				WHERE r.auto_service_point_id = s.id AND r.is_active AND r.name <> $2
 				ORDER BY r.created_at, r.id
-			)
+			),
+			s.time_booking_enabled, `+onlinebooking.DayColumn+`, COALESCE(days.places, '{}')::int[],
+			COALESCE(EXTRACT(EPOCH FROM days.drop_off_from)::integer / 60, 0),
+			COALESCE(EXTRACT(EPOCH FROM days.drop_off_until)::integer / 60, 0)
 		FROM auto_service_points s
+		LEFT JOIN day_booking_settings days ON days.auto_service_point_id = s.id
 		LEFT JOIN booking_resources main ON main.auto_service_point_id = s.id AND main.name = $2
 		LEFT JOIN local_booking_schedule_settings settings ON settings.booking_resource_id = main.id
 		WHERE s.id = ANY($1::uuid[]) AND s.is_active
@@ -47,11 +51,23 @@ func loadAvailability(ctx context.Context, db dbQuerier, pointIDs []string) (map
 	var mainActive bool
 	var row pointAvailability
 	var otherIDs []string
+	var acceptsDays bool
+	var days dayBooking
 	if _, err := pgx.ForEachRow(rows, []any{
 		&pointID, &row.timeZone, &row.onlineBooking, &mainID, &mainActive, &row.slotMinutes, &row.scheduleZone, &otherIDs,
+		&row.timeEnabled, &acceptsDays, &days.places, &days.from, &days.until,
 	}, func() error {
 		point := row
 		point.hasMain = mainActive
+		if acceptsDays {
+			var err error
+			own := days
+			if own.location, err = time.LoadLocation(point.timeZone); err != nil {
+				return err
+			}
+			own.taken = map[string][]string{}
+			point.days = &own
+		}
 		if mainActive {
 			point.resources = append(point.resources, bookingResource{id: mainID})
 		}
@@ -76,7 +92,7 @@ func loadAvailability(ctx context.Context, db dbQuerier, pointIDs []string) (map
 	if err := loadBusyIntervals(ctx, db, resources); err != nil {
 		return nil, err
 	}
-	return points, nil
+	return points, loadTakenDays(ctx, db, points)
 }
 
 func loadStoredWindows(ctx context.Context, db dbQuerier, resources resourceIndex) error {

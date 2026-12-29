@@ -37,6 +37,10 @@ CREATE TABLE garage_maintenance_entries (
     cost_minor bigint CHECK (cost_minor >= 0),
     currency text CHECK (currency ~ '^[A-Z]{3}$'),
     notes text NOT NULL DEFAULT '',
+    -- The service report behind the record. The version is the accepted one; it is empty after the
+    -- driver has changed the facts, so the record no longer counts as confirmed by the service.
+    work_order_id uuid UNIQUE REFERENCES work_orders(id) ON DELETE SET NULL,
+    work_order_version integer CHECK (work_order_version > 0),
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now(),
     deleted_at timestamptz,

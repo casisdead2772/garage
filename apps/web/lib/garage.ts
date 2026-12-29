@@ -48,6 +48,10 @@ export type MaintenanceEntry = {
   /** Every reminder this work moved; reminder_id is the first of them. */
   reminder_ids: string[];
   files: GarageFile[];
+  /** The service report that the record came from. */
+  work_order_id: string | null;
+  /** The facts are still the ones from that report. */
+  service_confirmed: boolean;
 };
 
 export type MaintenanceReminder = {
@@ -199,7 +203,7 @@ export type SharedHistory = {
   expires_at: string;
   license_plate?: string;
   vin?: string;
-  entries: { title: string; performed_on: string; odometer_km: number | null; cost_minor?: number; notes?: string }[];
+  entries: { title: string; performed_on: string; odometer_km: number | null; cost_minor?: number; notes?: string; service_confirmed: boolean }[];
 };
 
 export type DeletedGarageItem = {

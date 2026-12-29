@@ -18,11 +18,11 @@ func (s *service) CreateBooking(ctx context.Context, clientID string, input crea
 		if err != nil {
 			return Booking{}, err
 		}
-		resourceID, occupied, err := placeBooking(ctx, tx, input.AutoServicePointID, input.StartsAt, minutes, "")
+		place, err := placeBooking(ctx, tx, input.AutoServicePointID, visitPlan{startsAt: input.StartsAt, minutes: minutes, date: input.Date, days: 1})
 		if err != nil {
 			return Booking{}, err
 		}
-		id, err := insertBooking(ctx, tx, input, clientID, resourceID, occupied)
+		id, err := insertBooking(ctx, tx, input, clientID, place)
 		if err != nil {
 			return Booking{}, err
 		}
@@ -93,7 +93,8 @@ func (s *service) CancelPointBooking(ctx context.Context, userID, pointID, id st
 	})
 }
 
-// MoveClientBooking keeps the booked length: the client agreed to that job.
+// MoveClientBooking keeps the booked length and the number of days: the client
+// agreed to that job.
 func (s *service) MoveClientBooking(ctx context.Context, clientID, id string, input moveBookingInput) (Booking, error) {
 	return inTx(ctx, s.pool, "move client booking", func(tx pgx.Tx) (Booking, error) {
 		booking, err := lockConfirmedBooking(ctx, tx, id, clientScope(clientID), input.Version)
@@ -103,11 +104,22 @@ func (s *service) MoveClientBooking(ctx context.Context, clientID, id string, in
 		if err := requireNotStarted(booking.StartsAt); err != nil {
 			return Booking{}, err
 		}
-		resourceID, occupied, err := placeBooking(ctx, tx, booking.AutoServicePointID, input.StartsAt, booking.durationMinutes(), booking.ID)
+		if (input.Date != "") != (booking.Kind == KindDay) {
+			return Booking{}, badRequest("A booking can be moved only within its kind: by time or by day")
+		}
+		plan := visitPlan{startsAt: input.StartsAt, minutes: booking.durationMinutes(), date: input.Date, ignoreBookingID: booking.ID}
+		if booking.Kind == KindDay {
+			first, last, err := booking.dates()
+			if err != nil {
+				return Booking{}, err
+			}
+			plan.days = daysBetween(first, last) + 1
+		}
+		place, err := placeBooking(ctx, tx, booking.AutoServicePointID, plan)
 		if err != nil {
 			return Booking{}, err
 		}
-		if err := moveBooking(ctx, tx, id, resourceID, occupied); err != nil {
+		if err := moveBooking(ctx, tx, id, place); err != nil {
 			return Booking{}, err
 		}
 		changed, err := loadBooking(ctx, tx, id, clientScope(clientID), false)

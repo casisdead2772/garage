@@ -20,11 +20,16 @@ type NearestSlot struct {
 	StartsAt           time.Time `json:"starts_at"`
 	EndsAt             time.Time `json:"ends_at"`
 	TimeZone           string    `json:"time_zone"`
+	// Kind is "time", or "day" when the car can be left between StartsAt and
+	// DropOffUntil; EndsAt is then the end of that day.
+	Kind         string     `json:"kind"`
+	DropOffUntil *time.Time `json:"drop_off_until"`
 }
 
-// NearestSlots returns the first free start time of each service, in the order
-// of the IDs. Services without free time or without online booking by time are
-// left out. Zero minutes mean one slot. It only reads.
+// NearestSlots returns the first free start time or day of each service, in the
+// order of the IDs. Time is preferred when it is not on a later date than the
+// first free day. Services with neither are left out. Zero minutes mean one
+// slot. It only reads.
 func NearestSlots(ctx context.Context, db dbQuerier, pointIDs []string, minutes int) ([]NearestSlot, error) {
 	points, err := loadAvailability(ctx, db, pointIDs)
 	if err != nil {
@@ -39,10 +44,9 @@ func NearestSlots(ctx context.Context, db dbQuerier, pointIDs []string, minutes 
 			continue
 		}
 		delete(points, id) // A repeated ID is answered once.
-		for _, slot := range point.freeSlots(slotSearch{now: now, from: now, limit: 1, minutes: minutes}) {
-			items = append(items, NearestSlot{
-				AutoServicePointID: id, StartsAt: slot.StartsAt, EndsAt: slot.EndsAt, TimeZone: point.timeZone,
-			})
+		if item, ok := point.nearest(now, minutes); ok {
+			item.AutoServicePointID, item.TimeZone = id, point.timeZone
+			items = append(items, item)
 		}
 	}
 	return items, nil

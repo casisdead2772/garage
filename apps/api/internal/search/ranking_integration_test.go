@@ -129,6 +129,7 @@ func TestRankedCatalogSearch(t *testing.T) {
 		VehicleMake: configuredWeights.VehicleMake,
 		Work:        configuredWeights.Work,
 		Text:        configuredWeights.Text,
+		Quality:     search.QualityWeights(config.DefaultSearchQuality()),
 	}).Register(e)
 	server := httptest.NewServer(e)
 	t.Cleanup(server.Close)

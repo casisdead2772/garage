@@ -54,6 +54,9 @@ func (h *Handler) Register(e *echo.Echo, requireAuth echo.MiddlewareFunc) {
 	point.GET("/booking-schedule", h.GetBookingSchedule)
 	point.PUT("/booking-schedule", h.PutBookingSchedule)
 	point.DELETE("/booking-schedule", h.DeleteBookingSchedule)
+	point.GET("/day-booking", h.GetDayBooking)
+	point.PUT("/day-booking", h.PutDayBooking)
+	point.POST("/bookings/:id/days", h.ExtendPointBooking)
 	point.GET("/bookings/:id/history", h.ListPointBookingHistory)
 	point.GET("/booking-requests/:id/history", h.ListPointRequestHistory)
 }

@@ -22,7 +22,7 @@ export function newInterval(opens: string, closes: string): HoursInterval {
   return { id: lastIntervalId, opens, closes };
 }
 
-function buildDays(intervals: (weekday: OpeningHoursWeekday) => HoursInterval[]): HoursDays {
+export function buildDays(intervals: (weekday: OpeningHoursWeekday) => HoursInterval[]): HoursDays {
   return { 0: intervals(0), 1: intervals(1), 2: intervals(2), 3: intervals(3), 4: intervals(4), 5: intervals(5), 6: intervals(6) };
 }
 
@@ -53,7 +53,7 @@ export function overnightTail(days: HoursDays, weekday: OpeningHoursWeekday): st
  * The API stores 20:00-02:00 as 20:00-00:00 plus 00:00-02:00 on the next day.
  * Joins such pairs back, so the owner sees the shift the way it was entered.
  */
-function joinOvernight(days: HoursDays): HoursDays {
+export function joinOvernight(days: HoursDays): HoursDays {
   const joined = { ...days };
   for (const weekday of OPENING_HOURS_WEEKDAYS) {
     const previous = previousWeekday(weekday);

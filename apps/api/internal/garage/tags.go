@@ -104,3 +104,8 @@ func matchTag(ctx context.Context, db querier, kind, text string) (*string, erro
 	}
 	return &byName[0], nil
 }
+
+// MatchWorkTag finds the work that a text names; nil when it names none or several.
+func MatchWorkTag(ctx context.Context, db querier, text string) (*string, error) {
+	return matchTag(ctx, db, workTag, text)
+}

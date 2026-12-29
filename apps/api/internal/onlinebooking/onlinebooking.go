@@ -13,14 +13,15 @@ const (
 
 // Column is a SQL expression for auto_service_points with the alias s. The
 // booking mode only allows something; an active member must be there to answer,
-// and free time exists only within booking hours that the service has saved.
+// and free time exists only within booking hours that the service has saved and
+// not switched off.
 const Column = `
 	CASE
 		WHEN s.booking_mode = 'none' OR NOT EXISTS (
 			SELECT 1 FROM auto_service_point_memberships member
 			WHERE member.auto_service_point_id = s.id AND member.status = 'active'
 		) THEN 'none'
-		WHEN s.booking_mode = 'request' OR EXISTS (
+		WHEN s.booking_mode = 'request' OR s.time_booking_enabled AND EXISTS (
 			SELECT 1 FROM booking_resources resource
 			JOIN schedules hours ON hours.booking_resource_id = resource.id
 			WHERE resource.auto_service_point_id = s.id AND resource.is_active
@@ -29,6 +30,18 @@ const Column = `
 		WHEN s.booking_mode = 'both' THEN 'request'
 		ELSE 'none'
 	END`
+
+// DayColumn is a SQL condition for the same alias: clients can bring the car on
+// a day without choosing an hour. It does not depend on Column, which is about
+// time only, so a service may answer "none" there and still take cars by day.
+const DayColumn = `
+	(s.booking_mode IN ('slots', 'both') AND EXISTS (
+		SELECT 1 FROM auto_service_point_memberships member
+		WHERE member.auto_service_point_id = s.id AND member.status = 'active'
+	) AND EXISTS (
+		SELECT 1 FROM day_booking_settings days
+		WHERE days.auto_service_point_id = s.id AND days.is_enabled AND 0 < ANY (days.places)
+	))`
 
 func AcceptsSlots(value string) bool { return value == Slots || value == Both }
 

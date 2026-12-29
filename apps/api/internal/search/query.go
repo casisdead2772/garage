@@ -61,12 +61,16 @@ type AreaGroup struct {
 // Plan is the understood text. All conditions are required together, except Name: a service whose
 // name contains the whole query is always a result.
 type Plan struct {
-	Works       []TagGroup
-	Makes       []TagGroup
-	Areas       []AreaGroup
-	Categories  []string
-	Words       []string // tsquery expressions
-	Hours       []string
+	Works      []TagGroup
+	Makes      []TagGroup
+	Areas      []AreaGroup
+	Categories []string
+	Words      []string // tsquery expressions
+	Hours      []string
+	// Today asks for free time today. FreeIDs are the services that have it, found by the service
+	// before the search; nil means that they are not known yet.
+	Today       bool
+	FreeIDs     []string
 	PhoneSuffix string
 	Name        string
 	Cheap       bool
@@ -82,10 +86,11 @@ func (p Plan) HasText() bool {
 	return len(p.Works)+len(p.Makes)+len(p.Areas)+len(p.Categories)+len(p.Words) > 0 || p.PhoneSuffix != "" || p.Name != ""
 }
 
-// Weights come from the configuration and scale the parts of the score.
+// Weights come from the configuration and scale the parts of the relevance. Quality orders equally relevant services.
 type Weights struct {
 	Name        float64
 	VehicleMake float64
 	Work        float64
 	Text        float64
+	Quality     QualityWeights
 }

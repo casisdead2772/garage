@@ -1,6 +1,7 @@
 "use client";
 
 import { CalendarClock, Eraser, Plus, X } from "lucide-react";
+import type { ReactNode } from "react";
 import { OPENING_HOURS_DAY_LABELS, OPENING_HOURS_WEEKDAYS } from "@/app/components/opening-hours";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -24,13 +25,14 @@ import {
 
 const noteClass = "text-sm leading-6 text-muted";
 
-function DayRow({ weekday, intervals, tail, forCard, error, onChange, onCopy }: {
+function DayRow({ weekday, intervals, tail, forCard, error, details, onChange, onCopy }: {
   weekday: OpeningHoursWeekday;
   intervals: HoursInterval[];
   tail: string | null;
   /** Explains how the public card shows a day off after a night shift. */
   forCard: boolean;
   error: string | undefined;
+  details?: ReactNode;
   onChange: (intervals: HoursInterval[]) => void;
   onCopy: (targets: ReadonlySet<OpeningHoursWeekday>) => void;
 }) {
@@ -79,14 +81,17 @@ function DayRow({ weekday, intervals, tail, forCard, error, onChange, onCopy }: 
         </p>
       )}
       {error && <p className="mt-2 text-xs font-medium leading-5 text-danger lg:col-span-2" role="alert">{error}</p>}
+      {details}
     </div>
   );
 }
 
-export function WeekEditor({ days, errors, forCard = false, onChange }: {
+export function WeekEditor({ days, errors, forCard = false, renderDetails, onChange }: {
   days: HoursDays;
   errors: HoursErrors;
   forCard?: boolean;
+  /** Shown under the hours of each day. */
+  renderDetails?: (weekday: OpeningHoursWeekday) => ReactNode;
   onChange: (days: HoursDays) => void;
 }) {
   return (
@@ -99,6 +104,7 @@ export function WeekEditor({ days, errors, forCard = false, onChange }: {
           tail={overnightTail(days, weekday)}
           forCard={forCard}
           error={errors[weekday]}
+          details={renderDetails?.(weekday)}
           onChange={(intervals) => onChange({ ...days, [weekday]: intervals })}
           onCopy={(targets) => onChange(copyDay(days, weekday, targets))}
         />

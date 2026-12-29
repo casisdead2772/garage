@@ -3,6 +3,7 @@
 package httpserver
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"time"
@@ -28,6 +29,7 @@ import (
 	searchpostgres "pasat/apps/api/internal/search/postgres"
 	"pasat/apps/api/internal/serviceoffers"
 	"pasat/apps/api/internal/serviceprofile"
+	"pasat/apps/api/internal/workreports"
 )
 
 // New builds the Echo engine with production middleware and routes.
@@ -86,11 +88,12 @@ func New(cfg *config.Config, logger *slog.Logger, pool *pgxpool.Pool) *echo.Echo
 	catalog.NewHandler(pool).Register(e)
 	tagDictionary := dictionary.New(pool)
 	tagDictionary.Register(e, requireAuth)
-	search.NewHandler(search.NewService(searchpostgres.NewStore(pool), tagDictionary), search.Weights{
+	search.NewHandler(search.NewService(searchpostgres.NewStore(pool), tagDictionary).WithFreeTime(freeTime(pool)), search.Weights{
 		Name:        cfg.SearchWeights.Name,
 		VehicleMake: cfg.SearchWeights.VehicleMake,
 		Work:        cfg.SearchWeights.Work,
 		Text:        cfg.SearchWeights.Text,
+		Quality:     search.QualityWeights(cfg.SearchQuality),
 	}).Register(e)
 	bookings.NewHandler(pool).Register(e, requireAuth)
 	auth.NewHandler(pool, tokenManager, otpSender, otpTestCode, cfg.Environment == "development").Register(e, requireAuth)
@@ -109,6 +112,7 @@ func New(cfg *config.Config, logger *slog.Logger, pool *pgxpool.Pool) *echo.Echo
 	appeals.NewHandler(pool, privateDir).Register(e, requireAuth)
 	favorites.NewHandler(pool).Register(e, requireAuth)
 	garage.NewHandler(pool, currency, location, privateDir).Register(e, requireAuth)
+	workreports.NewHandler(pool, currency, privateDir, workreports.NewRecognizer(cfg.Environment)).Register(e, requireAuth)
 	uploadDir := cfg.UploadDir
 	if uploadDir == "" {
 		uploadDir = config.DefaultUploadDir
@@ -117,6 +121,21 @@ func New(cfg *config.Config, logger *slog.Logger, pool *pgxpool.Pool) *echo.Echo
 	serviceoffers.NewHandler(pool, currency).Register(e, requireAuth)
 
 	return e
+}
+
+// freeTime lets the search use the booking calendar without depending on it.
+func freeTime(pool *pgxpool.Pool) search.FreeTime {
+	return func(ctx context.Context, pointIDs []string, minutes int) (map[string]search.NearestTime, error) {
+		slots, err := bookings.NearestSlots(ctx, pool, pointIDs, minutes)
+		if err != nil {
+			return nil, err
+		}
+		result := make(map[string]search.NearestTime, len(slots))
+		for _, slot := range slots {
+			result[slot.AutoServicePointID] = search.NearestTime{StartsAt: slot.StartsAt, TimeZone: slot.TimeZone}
+		}
+		return result, nil
+	}
 }
 
 // SMSConfig is shared by the request handlers and the notification worker.

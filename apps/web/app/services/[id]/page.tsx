@@ -20,6 +20,7 @@ import { serviceImageUrl, serviceJsonLd } from "@/features/service/structured-da
 import { currentUser } from "@/lib/auth";
 import {
   CATEGORY_LABELS,
+  isBookable,
   onlineBookingLabel,
   displayName,
   formatAddress,
@@ -40,7 +41,7 @@ function pageDescription(point: AutoServicePoint): string {
   return [
     [CATEGORY_LABELS[point.category], formatAddress(point.address, point.city)].filter(Boolean).join(", "),
     works && `Работы: ${works}`,
-    point.online_booking === "none" ? "Часы работы, цены и контакты" : "Часы работы, цены, контакты и онлайн-запись",
+    isBookable(point) ? "Часы работы, цены, контакты и онлайн-запись" : "Часы работы, цены и контакты",
   ].filter(Boolean).join(". ") + ".";
 }
 
@@ -103,7 +104,7 @@ export default async function ServicePointPage({ params }: PageProps<"/services/
   const image = servicePointImageUrl(point.image_url);
   const works = point.tags.filter((tag) => tag.kind !== "vehicle_make");
   const makes = point.tags.filter((tag) => tag.kind === "vehicle_make");
-  const hasActions = point.online_booking !== "none" || Boolean(point.phone);
+  const hasActions = isBookable(point) || Boolean(point.phone);
   const yandexRoute = `https://yandex.ru/maps/?rtext=~${point.latitude},${point.longitude}`;
   const osmMap = `https://www.openstreetmap.org/?mlat=${point.latitude}&mlon=${point.longitude}#map=16/${point.latitude}/${point.longitude}`;
   const updatedAt = new Intl.DateTimeFormat(appConfig.regional.locale, {
@@ -149,7 +150,7 @@ export default async function ServicePointPage({ params }: PageProps<"/services/
             <aside className="min-w-0 lg:col-start-2 lg:row-start-1 lg:[@media(min-height:860px)]:sticky lg:[@media(min-height:860px)]:top-[97px]" aria-label="Запись и контакты">
               <Card>
                 {hasActions && <ServiceActions point={point} />}
-                <p className={hasActions ? "mt-3 text-center text-sm leading-6 text-muted" : "text-sm leading-6 text-muted"}>{onlineBookingLabel(point.online_booking)}</p>
+                <p className={hasActions ? "mt-3 text-center text-sm leading-6 text-muted" : "text-sm leading-6 text-muted"}>{onlineBookingLabel(point)}</p>
                 <dl className="mt-5">
                   <Fact label="Адрес">
                     {address || "Не указан"}
@@ -179,7 +180,7 @@ export default async function ServicePointPage({ params }: PageProps<"/services/
 
             <div className="grid min-w-0 gap-10 lg:col-start-1 lg:row-start-1 lg:gap-12">
               {image && <ServicePhoto src={image} name={name} />}
-              <ServiceOffers offers={point.services ?? []} phone={point.phone} bookable={point.online_booking !== "none"} />
+              <ServiceOffers offers={point.services ?? []} phone={point.phone} bookable={isBookable(point)} />
               <TagSection id="service-works" title="Виды работ" tags={works} />
               <TagSection id="service-makes" title="Марки машин" tags={makes} />
               {(point.description || point.brand) && (

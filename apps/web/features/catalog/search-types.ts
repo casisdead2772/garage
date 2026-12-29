@@ -5,7 +5,7 @@ export type HoursCondition = "now" | "today" | "tomorrow" | "saturday" | "sunday
 
 /** One condition the API recognised in the search text. */
 export type SearchPart = {
-  type: "work" | "make" | "area" | "address" | "category" | "text" | "phone" | "hours" | "cheap" | "near";
+  type: "work" | "make" | "area" | "address" | "category" | "text" | "phone" | "hours" | "today" | "cheap" | "near";
   value?: string;
   label: string;
   text: string;
@@ -14,6 +14,8 @@ export type SearchPart = {
   options?: { slug: string; label: string; query: string }[];
   /** The search text without this condition. */
   query_without: string;
+  /** Set when the work was guessed from a symptom; completes "Похоже на ...". */
+  likely_cause?: string;
 };
 
 export type Interpretation = {
@@ -21,6 +23,8 @@ export type Interpretation = {
   corrected?: string;
   ignored?: string[];
   needs_location?: boolean;
+  /** Nobody has free time today, so the services open today are shown. */
+  open_today?: boolean;
 };
 
 export type MatchedOffer = Pick<ServicePrice, "price_kind" | "price_minor" | "price_to_minor" | "currency"> & {
@@ -33,7 +37,7 @@ export type LimitingParameter =
   | "open_now" | "radius" | "price_category" | "category" | "make" | "tag"
   | "has_website" | "has_phone" | "has_address" | "exclude_duplicates";
 
-export type CatalogItem = AutoServicePointListItem & { matched_offers: MatchedOffer[] };
+export type CatalogItem = AutoServicePointListItem & { matched_offers: MatchedOffer[]; day_booking?: boolean };
 
 export type CatalogPage = Omit<AutoServicePointListResponse, "items"> & {
   items: CatalogItem[];

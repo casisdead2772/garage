@@ -15,8 +15,8 @@ type LocalBookingSchedule struct {
 	ResourceName        string `json:"resource_name"`
 	TimeZone            string `json:"time_zone"`
 	SlotDurationMinutes int    `json:"slot_duration_minutes"`
-	// IsEnabled is false until the service saves its booking hours. Then every
-	// day is closed and clients see no free time.
+	// IsEnabled is false until the service saves its booking hours, and after it
+	// switched them off. Then clients see no free time; Rules keep the saved hours.
 	IsEnabled bool `json:"is_enabled"`
 	// OnlineBooking is what clients can do now, see the onlinebooking package.
 	OnlineBooking string              `json:"online_booking"`
@@ -74,7 +74,7 @@ func (p pointAvailability) schedule() (LocalBookingSchedule, error) {
 	result := LocalBookingSchedule{
 		BookingResourceID: main.id, ResourceName: mainLocalBookingResourceName,
 		TimeZone: p.scheduleZone, SlotDurationMinutes: p.slotMinutes,
-		IsEnabled: len(main.windows) > 0, OnlineBooking: p.onlineBooking,
+		IsEnabled: p.timeEnabled && len(main.windows) > 0, OnlineBooking: p.onlineBooking,
 		Rules: make([]openinghours.Rule, 0, 7),
 	}
 	for weekday := range 7 {

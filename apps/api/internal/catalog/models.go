@@ -34,7 +34,9 @@ type AutoServicePoint struct {
 	PriceCategory     string              `json:"price_category"`
 	BookingMode       string              `json:"booking_mode"`
 	// OnlineBooking is what the service accepts now: none, request, slots or both.
-	OnlineBooking      string                `json:"online_booking"`
+	OnlineBooking string `json:"online_booking"`
+	// DayBooking: the car can be left for a day without choosing an hour.
+	DayBooking         bool                  `json:"day_booking"`
 	ClaimStatus        string                `json:"claim_status"`
 	VerificationStatus string                `json:"verification_status"`
 	QualityFlags       []string              `json:"quality_flags"`

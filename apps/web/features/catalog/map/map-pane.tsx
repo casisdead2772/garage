@@ -6,9 +6,10 @@ import Link from "next/link";
 import { useState } from "react";
 import OpenStatus from "@/app/components/open-status";
 import { Button } from "@/components/ui/button";
-import { bookingActionLabel, displayName, formatAddress, formatDistance, type AutoServicePointListItem } from "@/lib/auto-service-points";
+import { bookingActionLabel, displayName, formatAddress, formatDistance, isBookable, type AutoServicePointListItem } from "@/lib/auto-service-points";
 import { cn } from "@/lib/cn";
 import { servicesCount } from "@/lib/plural";
+import { NearestSlotText, type NearestSlot } from "@/features/catalog/nearest-slots";
 import type { ServicesMapProps } from "./map-types";
 
 const YANDEX_KEY = process.env.NEXT_PUBLIC_YANDEX_MAPS_API_KEY;
@@ -24,6 +25,8 @@ const YandexMap = dynamic(() => import("./yandex-map"), { ssr: false, loading: M
 type MapPaneProps = Omit<ServicesMapProps, "points" | "selected"> & {
   points: AutoServicePointListItem[];
   selected: AutoServicePointListItem | null;
+  /** The first free time of the selected service. */
+  nearest?: NearestSlot;
   /** The map is mounted only while it is on screen. */
   active: boolean;
   total: number;
@@ -33,7 +36,7 @@ type MapPaneProps = Omit<ServicesMapProps, "points" | "selected"> & {
   onClearSelection: () => void;
 };
 
-function SelectedPoint({ point, renderedAt, onClose }: { point: AutoServicePointListItem; renderedAt: number; onClose: () => void }) {
+function SelectedPoint({ point, nearest, renderedAt, onClose }: { point: AutoServicePointListItem; nearest?: NearestSlot; renderedAt: number; onClose: () => void }) {
   const distance = formatDistance(point.distance_meters);
   return (
     <section className="absolute inset-x-3 bottom-7 z-[1000] rounded-2xl bg-white p-4 shadow-card" aria-label="Выбранный сервис">
@@ -46,15 +49,16 @@ function SelectedPoint({ point, renderedAt, onClose }: { point: AutoServicePoint
         {distance && <strong className="mr-2 font-semibold text-ink">{distance}</strong>}
         {formatAddress(point.address, point.city) || "Адрес не указан"}
       </p>
+      {nearest && <NearestSlotText slot={nearest} />}
       <div className="mt-3 flex flex-wrap gap-2">
-        {point.online_booking !== "none" && <Button asChild size="sm" className="min-h-11"><Link href={`/services/${point.id}/booking`}>{bookingActionLabel(point.online_booking)}</Link></Button>}
+        {isBookable(point) && <Button asChild size="sm" className="min-h-11"><Link href={`/services/${point.id}/booking`}>{bookingActionLabel(point)}</Link></Button>}
         <Button asChild size="sm" variant="secondary" className="min-h-11"><Link href={`/services/${point.id}`}>Подробнее</Link></Button>
       </div>
     </section>
   );
 }
 
-export function MapPane({ active, total, failed, renderedAt, onRetry, onClearSelection, ...map }: MapPaneProps) {
+export function MapPane({ active, nearest, total, failed, renderedAt, onRetry, onClearSelection, ...map }: MapPaneProps) {
   const [provider, setProvider] = useState<(typeof PROVIDERS)[number]["id"]>("osm");
   const shown = map.points.length;
 
@@ -90,7 +94,7 @@ export function MapPane({ active, total, failed, renderedAt, onRetry, onClearSel
         {!active ? <MapLoading /> : provider === "yandex" && YANDEX_KEY
           ? <YandexMap apiKey={YANDEX_KEY} onUseOsm={() => setProvider("osm")} {...map} />
           : <OsmMap {...map} />}
-        {map.selected && <SelectedPoint point={map.selected} renderedAt={renderedAt} onClose={onClearSelection} />}
+        {map.selected && <SelectedPoint point={map.selected} nearest={nearest} renderedAt={renderedAt} onClose={onClearSelection} />}
       </div>
     </div>
   );

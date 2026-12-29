@@ -28,10 +28,26 @@ type Slot struct {
 	EndsAt   time.Time `json:"ends_at"`
 }
 
+// Day is a free day of a service that takes cars by day.
+type Day struct {
+	Date         string    `json:"date"` // YYYY-MM-DD in the zone of the service
+	StartsAt     time.Time `json:"starts_at"`
+	DropOffUntil time.Time `json:"drop_off_until"`
+	PlacesLeft   int       `json:"places_left"`
+}
+
+// Kinds of a booking.
+const (
+	KindTime = "time"
+	KindDay  = "day"
+)
+
 type SlotsResponse struct {
 	Items    []Slot    `json:"items"`
 	Services []Service `json:"services"`
-	TimeZone string    `json:"time_zone"`
+	// Days on which the car can be left without choosing an hour.
+	Days     []Day  `json:"days"`
+	TimeZone string `json:"time_zone"`
 	// SlotDurationMinutes is the usual length of a visit without an offer.
 	SlotDurationMinutes int `json:"slot_duration_minutes"`
 }
@@ -47,8 +63,12 @@ type servicePoint struct {
 	ServicePointLongitude float64 `json:"service_point_longitude"`
 }
 
+// Booking of kind "day" has no resource: the car is left between StartsAt and
+// DropOffUntil, and EndsAt is the midnight after the day when it should be ready.
 type Booking struct {
 	ID                 string     `json:"id"`
+	Kind               string     `json:"kind"`
+	DropOffUntil       *time.Time `json:"drop_off_until"`
 	AutoServicePointID string     `json:"auto_service_point_id"`
 	BookingResourceID  string     `json:"booking_resource_id"`
 	ServiceID          string     `json:"service_id"`
@@ -108,10 +128,12 @@ type createCustomerInput struct {
 }
 
 // ServiceID is empty when the client describes another work in the comment.
+// StartsAt books time and Date a whole day; exactly one of them is given.
 type createBookingInput struct {
 	AutoServicePointID string    `json:"auto_service_point_id"`
 	ServiceID          string    `json:"service_id"`
 	StartsAt           time.Time `json:"starts_at"`
+	Date               string    `json:"date"`
 	createCustomerInput
 }
 
@@ -132,6 +154,13 @@ type cancelBookingInput struct {
 type moveBookingInput struct {
 	Version  int       `json:"version"`
 	StartsAt time.Time `json:"starts_at"`
+	Date     string    `json:"date"`
+}
+
+type extendBookingInput struct {
+	Version int `json:"version"`
+	// LastDay is the date on which the car should be ready.
+	LastDay string `json:"last_day"`
 }
 
 type acceptRequestInput struct {

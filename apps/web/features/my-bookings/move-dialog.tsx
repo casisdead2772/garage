@@ -1,14 +1,18 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
+import { Skeleton } from "@/components/ui/states";
 import { fetchMoveSlots } from "@/features/booking/api";
+import { DayPicker } from "@/features/booking/day-picker";
 import { SlotPanel, useSlots } from "@/features/booking/slot-panel";
 import { StartField } from "@/features/booking/start-field";
-import { addMinutesToInput, formatInterval, parseZonedInterval, resolveTimeZone, toZonedInput } from "@/lib/booking-time";
-import type { Booking, BookingRequest, BookingSlot } from "@/lib/bookings";
+import { addMinutesToInput, formatDropOff, formatInterval, formatVisit, parseZonedInterval, resolveTimeZone, toZonedInput } from "@/lib/booking-time";
+import type { Booking, BookingDay, BookingRequest, BookingSlot } from "@/lib/bookings";
+import { errorText } from "@/lib/api-client";
 import type { VisitAction } from "./api";
 import type { Visit } from "./visits";
 
@@ -29,7 +33,9 @@ export function MoveDialog({ visit, open, onOpenChange, ...form }: FormProps & {
       description={`Время сервиса: ${timeZone}`}
     >
       {visit.kind === "booking"
-        ? <MoveBooking {...form} booking={visit.item} timeZone={timeZone} />
+        ? visit.item.kind === "day"
+          ? <MoveDay {...form} booking={visit.item} timeZone={timeZone} />
+          : <MoveBooking {...form} booking={visit.item} timeZone={timeZone} />
         : <MoveRequest {...form} request={visit.item} startsAt={visit.startsAt} timeZone={timeZone} />}
     </Dialog>
   );
@@ -48,6 +54,29 @@ function MoveBooking({ booking, timeZone, pending, error, onSubmit }: FormProps 
       {error && <Alert>{error}</Alert>}
       <Button loading={pending} disabled={!slot} onClick={() => slot && onSubmit({ starts_at: slot.starts_at })}>
         {slot ? `Перенести на ${formatInterval(slot.starts_at, slot.ends_at, timeZone)}` : "Выберите время"}
+      </Button>
+    </div>
+  );
+}
+
+function MoveDay({ booking, timeZone, pending, error, onSubmit }: FormProps & { booking: Booking; timeZone: string }) {
+  const [day, setDay] = useState<BookingDay | null>(null);
+  const query = useQuery({
+    queryKey: ["booking", "move-days", booking.id, booking.version],
+    queryFn: () => fetchMoveSlots(booking.id, null),
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
+  });
+  return (
+    <div className="grid gap-4">
+      {query.isPending && <div role="status" aria-label="Загружаем свободные дни"><Skeleton className="h-40" /></div>}
+      {query.isError && <Alert title="Не удалось загрузить дни" action={<Button size="sm" variant="secondary" className="min-h-11" loading={query.isFetching} onClick={() => void query.refetch()}>Повторить</Button>}>{errorText(query.error)}</Alert>}
+      {query.data && <DayPicker days={query.data.days} value={day?.date ?? ""} timeZone={timeZone} disabled={pending} emptyDescription="Попробуйте позже или позвоните в сервис." onChange={setDay} />}
+      <p className="text-sm leading-6 text-muted">Сейчас: {formatVisit(booking.starts_at, booking.ends_at, timeZone, booking.drop_off_until)}</p>
+      {error && <Alert>{error}</Alert>}
+      <Button loading={pending} disabled={!day} onClick={() => day && onSubmit({ date: day.date })}>
+        {day ? `Перенести: ${formatDropOff(day.starts_at, day.drop_off_until, timeZone)}` : "Выберите день"}
       </Button>
     </div>
   );

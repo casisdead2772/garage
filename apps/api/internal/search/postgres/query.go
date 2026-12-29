@@ -176,8 +176,8 @@ func makeTable(group search.TagGroup, args *arguments) string {
 		GROUP BY point_id`, tags, mention)
 }
 
-// Points of the score. A priced offer outweighs everything below it together; so does the make
-// for the signals after it.
+// Points of the relevance: how well a service answers the request. The sum is rounded to whole
+// points; what makes a service good in itself adds less than one point, see qualitySignals.
 const (
 	exactNameScore    = 1000.0
 	workScore         = 10.0 // times the configured weight
@@ -185,13 +185,9 @@ const (
 	carMakeScore      = 3.0
 	nameScore         = 20.0
 	wordScore         = 1.0
-	distanceScore     = 30.0
 	nearScore         = 300.0
 	cheapScore        = 1000.0
 	cheapSegmentScore = 60.0
-	openScore         = 10.0
-	verifiedScore     = 6.0
-	completeScore     = 0.7 // for each filled part of the card, six in total
 )
 
 // scoredPoints builds the common table expressions up to "scored": every matching point with its score.
@@ -242,6 +238,9 @@ func scoredPoints(query search.Query, plan search.Plan, at time.Time) (string, *
 	if plan.PhoneSuffix != "" {
 		conditions = append(conditions, phoneEnds(plan.PhoneSuffix, args))
 	}
+	if plan.FreeIDs != nil {
+		conditions = append(conditions, "s.id = ANY("+args.add(plan.FreeIDs)+"::uuid[])")
+	}
 	if plan.Nothing {
 		conditions = append(conditions, "false")
 	}
@@ -264,13 +263,13 @@ func scoredPoints(query search.Query, plan search.Plan, at time.Time) (string, *
 			args.add(plan.CarMakeID), carMakeScore*query.Weights.VehicleMake)
 	}
 	distance := "0::float8"
+	var quality qualityInput
 	if query.Radius != nil {
 		distance = "ST_Distance(s.location, " + point(query.Radius.Latitude, query.Radius.Longitude, args) + ")"
-		weight := distanceScore
+		quality.distance = distance
 		if plan.Near {
-			weight = nearScore
+			term("%g * %s", nearScore, closeness(distance))
 		}
-		term("%g / (1 + %s / 3000)", weight, distance)
 	}
 	if plan.Cheap {
 		if len(prices) > 0 {
@@ -279,18 +278,13 @@ func scoredPoints(query search.Query, plan search.Plan, at time.Time) (string, *
 		}
 		term("CASE s.price_category WHEN 'economy' THEN %g WHEN 'premium' THEN 0 ELSE %g END", cheapSegmentScore, cheapSegmentScore/2)
 	}
-	term("CASE WHEN %s THEN %g ELSE 0 END", openNow, openScore)
-	term("CASE WHEN s.verification_status = 'verified' THEN %g ELSE 0 END", verifiedScore)
-	term(`%g * (
-		(COALESCE(s.phone_normalized, s.phone, '') <> '')::integer + (COALESCE(s.website, '') <> '')::integer
-		+ (COALESCE(s.address, '') <> '')::integer + (COALESCE(s.description, '') <> '')::integer
-		+ (COALESCE(s.image_url, '') <> '')::integer
-		+ (EXISTS (SELECT 1 FROM auto_service_point_opening_hours oh WHERE oh.point_id = s.id))::integer
-	)`, completeScore)
-
 	filters := filterConditions(query, args)
 	for _, hours := range plan.Hours {
 		filters = append(filters, hoursConditions[hours])
+	}
+	relevance := "0"
+	if len(scores) > 0 {
+		relevance = "round((" + strings.Join(scores, "\n\t\t\t\t+ ") + ")::float8)"
 	}
 	where := ""
 	if len(filters) > 0 {
@@ -306,16 +300,18 @@ func scoredPoints(query search.Query, plan search.Plan, at time.Time) (string, *
 			WHERE NOT oh.is_closed AND oh.weekday = z.weekday AND oh.local_minutes @> z.minute
 		)`,
 		fmt.Sprintf(`scored AS MATERIALIZED (
-			SELECT s.id, (%s)::float8 AS score, %s AS distance_meters
+			SELECT s.id, (%s + %s)::float8 AS score, %s AS distance_meters
 			FROM matched
 			JOIN auto_service_points s ON s.id = matched.id
 			JOIN zones z ON z.time_zone = s.time_zone
 			%s
 			%s
-		)`, strings.Join(scores, "\n\t\t\t\t+ "), distance, strings.Join(joins, "\n\t\t\t"), where),
+		)`, relevance, qualityScore(query.Weights.Quality, quality), distance, strings.Join(joins, "\n\t\t\t"), where),
 	)
 	return "WITH " + strings.Join(tables, ",\n"), args
 }
+
+const approximateLocation = `'approximate_location' = ANY (s.quality_flags)`
 
 // matchedOffers selects the offers of a point s that the text asked for.
 func matchedOffers(plan search.Plan, args *arguments) string {

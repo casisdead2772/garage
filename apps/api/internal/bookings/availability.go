@@ -134,6 +134,8 @@ type pointAvailability struct {
 	onlineBooking string // a value of the onlinebooking package
 	hasMain       bool   // then the main resource is the first one
 	resources     []bookingResource
+	timeEnabled   bool        // false: the hours are saved, but switched off
+	days          *dayBooking // nil when clients cannot book by day
 }
 
 type slotSearch struct {

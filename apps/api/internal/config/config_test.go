@@ -38,6 +38,9 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.Location == nil || cfg.Location.String() != cfg.TimeZone {
 		t.Fatalf("location = %v, want %s", cfg.Location, cfg.TimeZone)
 	}
+	if cfg.SearchQuality != DefaultSearchQuality() {
+		t.Fatalf("default search quality = %#v", cfg.SearchQuality)
+	}
 	if cfg.SearchWeights != DefaultSearchWeights() {
 		t.Fatalf("default search weights = %#v", cfg.SearchWeights)
 	}
@@ -59,12 +62,19 @@ search:
     vehicle_make: 60
     work: 30
     text: 0
+  quality:
+    verified: 15
 `)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if cfg.Port != 9090 || cfg.UploadDir != "/srv/garage-uploads" || cfg.Currency != "EUR" || cfg.TimeZone != "Europe/Berlin" {
 		t.Fatalf("unexpected configured values: %#v", cfg)
+	}
+	quality := DefaultSearchQuality()
+	quality.Verified = 15
+	if cfg.SearchQuality != quality {
+		t.Fatalf("configured search quality = %#v, want %#v", cfg.SearchQuality, quality)
 	}
 	expected := SearchWeights{Name: 10.5, VehicleMake: 60, Work: 30, Text: 0}
 	if cfg.SearchWeights != expected {

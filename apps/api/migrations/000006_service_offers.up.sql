@@ -34,8 +34,11 @@ CREATE TABLE services (
     UNIQUE (id, auto_service_point_id),
     CONSTRAINT services_price_range_check CHECK (
         (price_kind = 'unknown' AND price_minor IS NULL AND price_to_minor IS NULL)
-        OR (price_kind IN ('exact', 'from') AND price_minor >= 0 AND price_to_minor IS NULL)
-        OR (price_kind = 'range' AND price_minor >= 0 AND price_to_minor >= price_minor)
+        OR (price_kind IN ('exact', 'from') AND price_minor IS NOT NULL AND price_to_minor IS NULL)
+        OR (
+            price_kind = 'range' AND price_minor IS NOT NULL AND price_to_minor IS NOT NULL
+            AND price_to_minor >= price_minor
+        )
     ),
     CONSTRAINT services_price_source_check CHECK (
         (

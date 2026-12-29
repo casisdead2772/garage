@@ -102,10 +102,46 @@ LEFT JOIN auto_service_point_memberships o ON o.auto_service_point_id = v.point_
 WHERE v.kind = 'request'
 ON CONFLICT DO NOTHING;
 
+-- Bookings by day at Warsztat Mokotów (25) and Bawaria Garage (26, for two days), on the next free
+-- working days. They have no post: a car takes a numbered place on each of its days.
+CREATE TEMP TABLE demo_day_visit ON COMMIT DROP AS
+SELECT v.*, p.id AS point_id, s.time_zone, u.id AS client_id, u.name AS client_name, u.phone AS client_phone,
+    d.day, d.day + v.days AS until_day
+FROM (VALUES
+    (25, 1, 'client',   NULL,  2, 1, 'Volkswagen Golf, 2015', 'WX 40040', 'Замена сцепления, машину оставлю на день.'),
+    (26, 2, 'driver',   'bmw', 4, 2, '', '', 'Течь масла из-под клапанной крышки.')
+) AS v(k, n, key, car, workday, days, description, plate, comment)
+JOIN demo_point p USING (n) JOIN auto_service_points s ON s.id = p.id JOIN demo_user u USING (key)
+CROSS JOIN LATERAL (
+    SELECT day::date AS day FROM generate_series((now() AT TIME ZONE s.time_zone)::date + 1, (now() AT TIME ZONE s.time_zone)::date + 14, interval '1 day') day
+    -- The second day of a stay must be a working day too.
+    WHERE EXTRACT(isodow FROM day) + v.days - 1 < 6
+    ORDER BY day OFFSET v.workday - 1 LIMIT 1
+) d
+WHERE NOT EXISTS (SELECT 1 FROM bookings WHERE id::text LIKE 'b0000000-%' AND kind = 'day');
+
+INSERT INTO bookings (
+    id, kind, auto_service_point_id, client_id, customer_name, customer_phone, garage_vehicle_id,
+    vehicle_description, vehicle_plate, comment, time_range, drop_off_until
+)
+SELECT format('b0000000-0000-4000-8000-%s', lpad(v.k::text, 12, '0'))::uuid, 'day', v.point_id, v.client_id, v.client_name, v.client_phone, c.id,
+    COALESCE(c.make || ' ' || c.model || ', ' || c.year, v.description), COALESCE(c.plate, v.plate), v.comment,
+    tstzrange((v.day + time '08:00') AT TIME ZONE v.time_zone, v.until_day::timestamp AT TIME ZONE v.time_zone, '[)'),
+    (v.day + time '10:00') AT TIME ZONE v.time_zone
+FROM demo_day_visit v LEFT JOIN demo_car c ON c.car = v.car;
+
+INSERT INTO booking_day_places (auto_service_point_id, day, place, booking_id)
+SELECT point_id, day::date + d, 1, format('b0000000-0000-4000-8000-%s', lpad(k::text, 12, '0'))::uuid
+FROM demo_day_visit CROSS JOIN LATERAL generate_series(0, days - 1) d;
+
+INSERT INTO booking_status_history (booking_id, version, actor_side, actor_id, to_status, to_time_range)
+SELECT b.id, 1, 'client', b.client_id, b.status, b.time_range
+FROM bookings b JOIN demo_day_visit v ON b.id = format('b0000000-0000-4000-8000-%s', lpad(v.k::text, 12, '0'))::uuid;
+
 -- The API occupies the time in the transaction of the booking; the demo rows need the same.
 INSERT INTO booking_resource_intervals (booking_resource_id, booking_id, time_range)
 SELECT b.booking_resource_id, b.id, b.time_range FROM bookings b
-WHERE b.id::text LIKE 'b0000000-%' AND b.status = 'confirmed'
+WHERE b.id::text LIKE 'b0000000-%' AND b.status = 'confirmed' AND b.kind = 'time'
     AND NOT EXISTS (SELECT 1 FROM booking_resource_intervals i WHERE i.booking_id = b.id);
 INSERT INTO booking_resource_intervals (booking_resource_id, booking_request_id, time_range)
 SELECT r.booking_resource_id, r.id, r.agreed_time_range FROM booking_requests r

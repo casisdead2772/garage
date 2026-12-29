@@ -10,15 +10,16 @@ import (
 	"strings"
 )
 
-const CursorVersion = 3
+const CursorVersion = 5
 
 // Cursor points at the last item of a page. It also fixes what must not change between pages:
-// the moment used for "open now" and the condition that was dropped to get results.
+// the moment used for "open now" and the condition that was dropped or replaced to get results.
 type Cursor struct {
 	Version        int     `json:"v"`
 	FilterHash     string  `json:"f"`
 	At             int64   `json:"t"`
 	Dropped        int     `json:"x"`
+	OpenToday      bool    `json:"o,omitempty"`
 	Score          float64 `json:"s"`
 	DistanceMeters float64 `json:"d"`
 	ID             string  `json:"id"`

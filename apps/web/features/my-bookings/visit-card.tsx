@@ -13,7 +13,8 @@ import { BookingTimeText } from "@/features/booking/booking-time-text";
 import { DateTile } from "@/features/booking/date-tile";
 import { VisitHistory } from "@/features/booking/visit-history";
 import { downloadCalendar, phoneUrl, routeUrl } from "@/features/booking/visit-links";
-import { formatInterval, formatTime, resolveTimeZone, zonedDateKey } from "@/lib/booking-time";
+import { VisitReportLink } from "@/features/reports/my-reports";
+import { formatInterval, formatTime, formatVisit, resolveTimeZone, zonedDateKey } from "@/lib/booking-time";
 import { bookingStatus, OTHER_WORK_LABEL } from "@/lib/bookings";
 import { cn } from "@/lib/cn";
 import { fetchVisitChanges, isConflict, myBookingsKey, sendVisitAction, visitErrorText, type VisitAction } from "./api";
@@ -45,6 +46,7 @@ export function VisitCard({ visit, now, large = false }: { visit: Visit; now: nu
 
   const timeZone = resolveTimeZone(item.time_zone);
   const status = bookingStatus(item.status);
+  const dropOffUntil = visit.kind === "booking" ? visit.item.drop_off_until : null;
   const servicePath = `/services/${item.auto_service_point_id}`;
   const vehicle = [item.vehicle_description, item.vehicle_plate].filter(Boolean).join(", ");
   const isProposal = visit.kind === "request" && visit.item.status === "proposed";
@@ -78,16 +80,17 @@ export function VisitCard({ visit, now, large = false }: { visit: Visit; now: nu
           <p className="mt-1 text-sm leading-6 text-muted">Вы просили: {formatInterval(visit.item.desired_starts_at, visit.item.desired_ends_at, timeZone)}</p>
         </div>
       ) : (
-        <BookingTimeText className={cn("mt-4 text-sm", large && "text-lg")} startsAt={visit.startsAt} endsAt={visit.endsAt} timeZone={timeZone} />
+        <BookingTimeText className={cn("mt-4 text-sm", large && "text-lg")} startsAt={visit.startsAt} endsAt={visit.endsAt} dropOffUntil={dropOffUntil} timeZone={timeZone} />
       )}
       <p className="mt-3 break-words text-sm leading-6 text-muted">{[item.service_name || OTHER_WORK_LABEL, vehicle].filter(Boolean).join(" · ")}</p>
       {note && <p className="mt-3 rounded-xl bg-canvas p-3 text-sm leading-6">{note}</p>}
       {answer && <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-6"><span className="text-muted">{visit.kind === "request" ? "Комментарий сервиса:" : "Причина отмены:"}</span> {answer}</p>}
       {item.comment && <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-6"><span className="text-muted">Ваш комментарий:</span> {item.comment}</p>}
-      <VisitHistory queryKey={[...myBookingsKey, "history", item.id, item.version]} fetchChanges={() => fetchVisitChanges(visit)} timeZone={timeZone} viewer="client" />
+      <VisitHistory queryKey={[...myBookingsKey, "history", item.id, item.version]} fetchChanges={() => fetchVisitChanges(visit)} booking={visit.kind === "booking" ? visit.item : undefined} timeZone={timeZone} viewer="client" />
       {error && !moving && <Alert className="mt-4">{error}</Alert>}
 
       <div className="mt-auto flex flex-wrap gap-2 pt-4">
+        {item.status === "completed" && <VisitReportLink visitId={item.id} />}
         {isProposal && !isPast && (
           <Button size="sm" className="min-h-11" loading={pendingAction === "accept"} disabled={mutation.isPending} onClick={() => mutation.mutate({ type: "accept" })}>Согласиться</Button>
         )}
@@ -96,7 +99,7 @@ export function VisitCard({ visit, now, large = false }: { visit: Visit; now: nu
             {!isProposal && item.status === "confirmed" && (
               <>
                 <Button asChild size="sm" className="min-h-11" variant={large ? "primary" : "secondary"}><a href={routeUrl(item)} target="_blank" rel="noreferrer"><Navigation className="size-4" aria-hidden="true" />Маршрут</a></Button>
-                <Button size="sm" className="min-h-11" variant="secondary" onClick={() => downloadCalendar(item, visit.startsAt, visit.endsAt)}><CalendarPlus className="size-4" aria-hidden="true" />В календарь</Button>
+                <Button size="sm" className="min-h-11" variant="secondary" onClick={() => downloadCalendar(item, visit.startsAt, dropOffUntil ?? visit.endsAt)}><CalendarPlus className="size-4" aria-hidden="true" />В календарь</Button>
               </>
             )}
             {item.service_point_phone && (
@@ -106,7 +109,7 @@ export function VisitCard({ visit, now, large = false }: { visit: Visit; now: nu
             <ConfirmDialog
               trigger={<Button size="sm" className="min-h-11" variant="ghost" loading={pendingAction === "cancel"} disabled={mutation.isPending}>Отменить</Button>}
               title="Отменить запись?"
-              description={`${item.service_point_name}, ${formatInterval(visit.startsAt, visit.endsAt, timeZone)}. Вернуть её нельзя, но можно записаться снова.`}
+              description={`${item.service_point_name}, ${formatVisit(visit.startsAt, visit.endsAt, timeZone, dropOffUntil)}. Вернуть её нельзя, но можно записаться снова.`}
               confirmLabel="Отменить запись"
               cancelLabel="Не отменять"
               destructive
@@ -114,7 +117,7 @@ export function VisitCard({ visit, now, large = false }: { visit: Visit; now: nu
             />
           </>
         )}
-        {!changeable && isPast && item.status === "confirmed" && Date.parse(visit.endsAt) > now && item.service_point_phone && (
+        {!changeable && isPast && item.status === "confirmed" && (dropOffUntil || Date.parse(visit.endsAt) > now) && item.service_point_phone && (
           <Button asChild size="sm" className="min-h-11" variant="secondary"><a href={phoneUrl(item.service_point_phone)}><Phone className="size-4" aria-hidden="true" />Позвонить</a></Button>
         )}
         {!changeable && (

@@ -21,7 +21,7 @@ export function fetchVisitChanges(visit: Visit): Promise<{ items: VisitChange[] 
 export type VisitAction =
   | { type: "accept" }
   | { type: "cancel" }
-  | { type: "move"; body: { starts_at: string } | { desired_starts_at: string; desired_ends_at: string } };
+  | { type: "move"; body: { starts_at: string } | { date: string } | { desired_starts_at: string; desired_ends_at: string } };
 
 /** The version makes the API refuse a decision taken on an outdated page. */
 export function sendVisitAction(visit: Visit, action: VisitAction): Promise<Booking | BookingRequest> {
@@ -37,6 +37,7 @@ export function isConflict(error: unknown): boolean {
 
 export function visitErrorText(error: unknown): string {
   if (error instanceof ApiError) {
+    if (/day is no longer available/i.test(error.serverMessage)) return "Этот день уже занят. Выберите другой.";
     if (/no booking resource|no longer available|does not fit|slot not found/i.test(error.serverMessage)) return "Это время уже занято. Выберите другое.";
     if (/already started/i.test(error.serverMessage)) return "Визит уже начался, перенести или отменить его нельзя.";
     if (/must be in the future/i.test(error.serverMessage)) return "Это время уже прошло. Выберите другое.";

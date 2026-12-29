@@ -28,6 +28,9 @@ func (s *service) PutBookingSchedule(ctx context.Context, userID, pointID string
 		if err := enableOnlineBooking(ctx, tx, pointID); err != nil {
 			return err
 		}
+		if err := setTimeBooking(ctx, tx, pointID, true); err != nil {
+			return err
+		}
 		resourceID, err := ensureMainResource(ctx, tx, pointID)
 		if err != nil {
 			return err
@@ -54,10 +57,10 @@ func (s *service) PutBookingSchedule(ctx context.Context, userID, pointID string
 }
 
 // DeleteBookingSchedule closes the time of every resource. Existing bookings
-// keep their time, and the slot length is remembered for the next schedule.
+// keep their time, and the hours are remembered to be switched on again.
 func (s *service) DeleteBookingSchedule(ctx context.Context, userID, pointID string) (LocalBookingSchedule, error) {
 	return s.changeSchedule(ctx, userID, pointID, func(tx pgx.Tx) error {
-		return deleteBookingHours(ctx, tx, pointID, "")
+		return setTimeBooking(ctx, tx, pointID, false)
 	})
 }
 

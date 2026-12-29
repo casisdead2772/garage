@@ -20,12 +20,22 @@ func enableOnlineBooking(ctx context.Context, db dbQuerier, pointID string) erro
 	return nil
 }
 
-// deleteBookingHours closes one resource of the service, or all without an ID.
+func setTimeBooking(ctx context.Context, db dbQuerier, pointID string, enabled bool) error {
+	if _, err := db.Exec(ctx, `
+		UPDATE auto_service_points SET time_booking_enabled = $2, updated_at = now()
+		WHERE id = $1::uuid AND time_booking_enabled <> $2
+	`, pointID, enabled); err != nil {
+		return fmt.Errorf("switch booking by time: %w", err)
+	}
+	return nil
+}
+
+// deleteBookingHours closes one resource of the service.
 func deleteBookingHours(ctx context.Context, db dbQuerier, pointID, resourceID string) error {
 	if _, err := db.Exec(ctx, `
 		DELETE FROM schedules hours USING booking_resources r
 		WHERE r.id = hours.booking_resource_id AND r.auto_service_point_id = $1::uuid
-			AND ($2 = '' OR r.id = NULLIF($2, '')::uuid)
+			AND r.id = $2::uuid
 	`, pointID, resourceID); err != nil {
 		return fmt.Errorf("delete booking hours: %w", err)
 	}

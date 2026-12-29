@@ -34,7 +34,9 @@ type Result struct {
 	PriceCategory     string              `json:"price_category"`
 	BookingMode       string              `json:"booking_mode"`
 	// OnlineBooking is what the service accepts now: none, request, slots or both.
-	OnlineBooking      string       `json:"online_booking"`
+	OnlineBooking string `json:"online_booking"`
+	// DayBooking: the car can be left for a day without choosing an hour.
+	DayBooking         bool         `json:"day_booking"`
 	ClaimStatus        string       `json:"claim_status"`
 	VerificationStatus string       `json:"verification_status"`
 	QualityFlags       []string     `json:"quality_flags"`
@@ -44,6 +46,9 @@ type Result struct {
 	UpdatedAt          time.Time    `json:"updated_at"`
 	// MatchedOffers are the offers the text asked for, the priced and cheaper ones first.
 	MatchedOffers []MatchedOffer `json:"matched_offers"`
+
+	// Score is the place in the ranking, for reordering within a page.
+	Score float64 `json:"-"`
 }
 
 type MatchedOffer struct {

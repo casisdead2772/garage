@@ -85,6 +85,8 @@ const (
 	BookingCreated   = "booking.created"
 	BookingMoved     = "booking.moved"
 	BookingCancelled = "booking.cancelled"
+	// BookingExtended: the service changed the day when the car should be ready.
+	BookingExtended  = "booking.extended"
 	RequestCreated   = "request.created"
 	RequestConfirmed = "request.confirmed"
 	RequestRejected  = "request.rejected"

@@ -16,8 +16,18 @@ export type BookingSlot = {
   ends_at: string;
 };
 
+/** A free day of a service that takes cars by day. */
+export type BookingDay = {
+  /** YYYY-MM-DD in the zone of the service. */
+  date: string;
+  starts_at: string;
+  drop_off_until: string;
+  places_left: number;
+};
+
 export type BookingSlotsResponse = {
   items: BookingSlot[];
+  days: BookingDay[];
   services: BookingService[];
   time_zone: string;
   /** The usual length of a visit without an offer. */
@@ -34,10 +44,21 @@ export type BookingSchedule = {
   slot_duration_minutes: number;
   /** False until the service saves its booking hours: clients see no free time. */
   is_enabled: boolean;
-  /** What clients can do now, as on the public card. */
+  /** What clients can do now, as on the public card. The rules stay while booking is switched off. */
   online_booking: AutoServicePoint["online_booking"];
   /** Same convention as the opening hours of the card. */
   rules: OpeningHoursRule[];
+};
+
+/** Booking by day. Without saved settings the API suggests a usual week. */
+export type DayBookingSettings = {
+  is_enabled: boolean;
+  /** Cars per weekday, Monday first. */
+  places: number[];
+  drop_off_from: string;
+  drop_off_until: string;
+  /** Whether clients can book by day now; an administrator may forbid online booking. */
+  day_booking: boolean;
 };
 
 /** What a visit card needs about the service, joined by the API. */
@@ -53,6 +74,10 @@ export type BookingServicePoint = {
 
 export type Booking = BookingServicePoint & {
   id: string;
+  /** A booking by day: the car is left between starts_at and drop_off_until, ends_at is the midnight after the last day. */
+  kind: "time" | "day";
+  /** Null for a booking by time. */
+  drop_off_until: string | null;
   auto_service_point_id: string;
   booking_resource_id: string;
   service_id: string;

@@ -23,6 +23,7 @@ export function partLabel(part: SearchPart): string {
   switch (part.type) {
     case "hours": return HOURS_LABELS[part.value as HoursCondition] ?? part.label;
     case "category": return CATEGORY_LABELS[part.value as AutoServicePointCategory] ?? part.label;
+    case "today": return "Свободно сегодня";
     case "cheap": return "Недорого";
     case "near": return "Рядом";
     case "work":
@@ -42,13 +43,20 @@ export function SearchNotes({ page, update, geolocation }: {
   const understood = page?.interpretation;
   if (!page || !understood) return null;
   const ambiguous = understood.parts.filter((part) => (part.options?.length ?? 0) > 1);
+  const symptoms = understood.parts.filter((part) => part.likely_cause && part.text !== page.relaxed?.text);
   const ignored = understood.ignored ?? [];
   const needsLocation = Boolean(understood.needs_location);
-  if (!page.relaxed && !understood.corrected && ambiguous.length === 0 && ignored.length === 0 && !needsLocation) return null;
+  if (!page.relaxed && !understood.corrected && ambiguous.length === 0 && symptoms.length === 0 && ignored.length === 0 && !needsLocation) return null;
 
   return (
     <div className="mt-3 grid gap-2 text-sm leading-6 text-ink" role="status">
-      {page.relaxed && (
+      {symptoms.map((part) => (
+        <p key={part.text}>Похоже на {part.likely_cause}, показываем: <strong className="font-semibold">{part.label}</strong>. Точную причину назовёт мастер.</p>
+      ))}
+      {page.relaxed && understood.open_today && (
+        <p>Свободного времени на сегодня в онлайн-записи не нашли. Показываем сервисы, которые сегодня ещё открыты: уточните время по телефону.</p>
+      )}
+      {page.relaxed && !understood.open_today && (
         <p>По всем условиям никого не нашли. Показываем без условия <strong className="font-semibold">{partLabel(page.relaxed)}</strong>.</p>
       )}
       {understood.corrected && <p>Ищем <strong className="font-semibold">{understood.corrected}</strong></p>}

@@ -39,21 +39,21 @@ func requireOwnVehicle(ctx context.Context, db dbQuerier, userID string, vehicle
 	return nil
 }
 
-func insertBooking(ctx context.Context, db dbQuerier, input createBookingInput, clientID, resourceID string, occupied interval) (string, error) {
+func insertBooking(ctx context.Context, db dbQuerier, input createBookingInput, clientID string, place placement) (string, error) {
 	var id string
 	err := db.QueryRow(ctx, `
 		INSERT INTO bookings (
 			auto_service_point_id, booking_resource_id, service_id, client_id,
 			customer_name, customer_phone, garage_vehicle_id, vehicle_description, vehicle_plate,
-			comment, time_range
+			comment, time_range, kind, drop_off_until
 		) VALUES (
-			$1::uuid, $2::uuid, NULLIF($3, '')::uuid, $4::uuid,
-			$5, $6, $7::uuid, $8, $9, $10, tstzrange($11, $12, '[)')
+			$1::uuid, NULLIF($2, '')::uuid, NULLIF($3, '')::uuid, $4::uuid,
+			$5, $6, $7::uuid, $8, $9, $10, tstzrange($11, $12, '[)'), $13, $14
 		) RETURNING id::text
 	`,
-		input.AutoServicePointID, resourceID, input.ServiceID, clientID,
+		input.AutoServicePointID, place.resourceID, input.ServiceID, clientID,
 		input.CustomerName, input.CustomerPhone, input.GarageVehicleID, input.VehicleDescription,
-		input.VehiclePlate, input.Comment, occupied.start, occupied.end,
+		input.VehiclePlate, input.Comment, place.start, place.end, place.kind(), place.dropOffUntil,
 	).Scan(&id)
 	if err != nil {
 		return "", err
@@ -111,13 +111,13 @@ func cancelBooking(ctx context.Context, db dbQuerier, id, reason string) error {
 	return SyncBookedInterval(ctx, db, BookedByBooking, id)
 }
 
-func moveBooking(ctx context.Context, db dbQuerier, id, resourceID string, occupied interval) error {
+func moveBooking(ctx context.Context, db dbQuerier, id string, place placement) error {
 	if _, err := db.Exec(ctx, `
 		UPDATE bookings
-		SET booking_resource_id = $2::uuid, time_range = tstzrange($3, $4, '[)'),
+		SET booking_resource_id = NULLIF($2, '')::uuid, time_range = tstzrange($3, $4, '[)'), drop_off_until = $5,
 			version = version + 1, updated_at = now()
 		WHERE id = $1::uuid
-	`, id, resourceID, occupied.start, occupied.end); err != nil {
+	`, id, place.resourceID, place.start, place.end, place.dropOffUntil); err != nil {
 		return err
 	}
 	return SyncBookedInterval(ctx, db, BookedByBooking, id)

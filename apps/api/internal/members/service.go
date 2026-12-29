@@ -145,8 +145,8 @@ func (s *service) list(ctx context.Context, pointID, userID string) (accessList,
 
 // invite never says whether the number has an account: anyone can create a
 // service, so a different answer would let strangers check phone numbers.
-func (s *service) invite(ctx context.Context, pointID, ownerID, phone, role string) (Invitation, error) {
-	var invitation Invitation
+func (s *service) invite(ctx context.Context, pointID, ownerID, phone, role string) (createdInvitation, error) {
+	var invitation createdInvitation
 	err := s.inLockedPoint(ctx, pointID, func(tx pgx.Tx) error {
 		if err := RequireOwner(ctx, tx, pointID, ownerID); err != nil {
 			return err
@@ -183,7 +183,8 @@ func (s *service) invite(ctx context.Context, pointID, ownerID, phone, role stri
 		); err != nil {
 			return fmt.Errorf("create service invitation: %w", err)
 		}
-		if err := notifications.AddInvitation(ctx, tx, invitation.ID, pointID, phone); err != nil {
+		var err error
+		if invitation.MessageSent, err = notifications.AddInvitation(ctx, tx, invitation.ID, pointID, phone); err != nil {
 			return err
 		}
 		return Record(ctx, tx, pointID, EventInvited, "", ownerID, role)

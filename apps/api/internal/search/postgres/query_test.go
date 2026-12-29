@@ -42,10 +42,13 @@ func TestScoreUsesConfiguredWeights(t *testing.T) {
 
 func TestResultDistance(t *testing.T) {
 	t.Parallel()
-	if distance := resultDistance(123.45, false); distance != nil {
+	if distance := resultDistance(123.45, false, nil); distance != nil {
 		t.Fatalf("distance without geoposition = %v, want nil", *distance)
 	}
-	distance := resultDistance(123.45, true)
+	if distance := resultDistance(123.45, true, []string{"approximate_location"}); distance != nil {
+		t.Fatalf("distance to the centre of a city = %v, want nil", *distance)
+	}
+	distance := resultDistance(123.45, true, []string{"possible_duplicate"})
 	if distance == nil || *distance != 123.45 {
 		t.Fatalf("distance with geoposition = %v, want 123.45", distance)
 	}
