@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
-import { appConfig } from "../config/app";
+import { appConfig } from "@/config/app";
 import { Onest } from "next/font/google";
+import { Providers } from "@/components/providers";
+import { Toaster } from "@/components/ui/toaster";
 import "./globals.css";
 
 const onest = Onest({
@@ -25,15 +27,16 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang={appConfig.regional.language} className={`${onest.variable} overflow-x-hidden`}>
-      <body className="min-h-screen overflow-x-hidden bg-canvas font-sans text-ink antialiased">
+    <html lang={appConfig.regional.language} className={`${onest.variable}`}>
+      <body className="flex min-h-screen flex-col overflow-x-clip [&>main]:min-w-0 [&>main]:flex-1 bg-canvas font-sans text-ink antialiased">
         <a
           className="fixed left-4 top-0 z-[2000] -translate-y-20 rounded-b-xl bg-brand px-4 py-3 text-sm font-semibold text-white transition-transform focus:translate-y-0"
           href="#main"
         >
           Перейти к содержимому
         </a>
-        {children}
+        <Providers>{children}</Providers>
+        <Toaster />
       </body>
     </html>
   );

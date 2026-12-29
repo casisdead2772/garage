@@ -10,7 +10,7 @@ func TestAdminCreatePointInputNormalize(t *testing.T) {
 		Name: "  Test service  ", Category: " car_repair ", Address: "  Test address  ",
 		Phone: "+48 501 234 567", Website: "HTTP://Example.COM:80/docs",
 		Description: "  Description  ", OpeningHours: nullableString{Set: true, Value: &rawHours},
-		Latitude: &latitude, Longitude: &longitude,
+		Latitude: &latitude, Longitude: &longitude, TimeZone: " Europe/Warsaw ",
 	}
 	if err := input.normalize(); err != nil {
 		t.Fatalf("normalize valid input: %v", err)
@@ -18,8 +18,8 @@ func TestAdminCreatePointInputNormalize(t *testing.T) {
 	if input.Name != "Test service" || input.Category != "car_repair" || input.Address != "Test address" {
 		t.Fatalf("required fields were not trimmed: %+v", input)
 	}
-	if input.City != "Город" || input.TimeZone != "UTC" {
-		t.Fatalf("defaults were not applied: %+v", input)
+	if input.City != "Город" || input.TimeZone != "Europe/Warsaw" {
+		t.Fatalf("location was not normalized: %+v", input)
 	}
 	if input.Phone != "+48501234567" || input.Website != "http://example.com/docs" || input.Description != "Description" {
 		t.Fatalf("profile fields were not normalized: %+v", input)
@@ -35,13 +35,14 @@ func TestAdminCreatePointInputRejectsInvalidValues(t *testing.T) {
 	valid := func() adminCreatePointInput {
 		return adminCreatePointInput{
 			Name: "Test", Category: "car_repair", Address: "Address",
-			Latitude: &latitude, Longitude: &longitude,
+			Latitude: &latitude, Longitude: &longitude, TimeZone: "Europe/Warsaw",
 		}
 	}
 	tests := map[string]func(*adminCreatePointInput){
 		"name":              func(input *adminCreatePointInput) { input.Name = " " },
 		"category":          func(input *adminCreatePointInput) { input.Category = "unknown" },
 		"address":           func(input *adminCreatePointInput) { input.Address = " " },
+		"no time zone":      func(input *adminCreatePointInput) { input.TimeZone = " " },
 		"time zone":         func(input *adminCreatePointInput) { input.TimeZone = "Invalid/Zone" },
 		"local time zone":   func(input *adminCreatePointInput) { input.TimeZone = "Local" },
 		"missing latitude":  func(input *adminCreatePointInput) { input.Latitude = nil },

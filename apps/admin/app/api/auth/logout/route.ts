@@ -10,6 +10,7 @@ export async function POST() {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ refresh_token: refresh }),
       cache: 'no-store',
+      signal: AbortSignal.timeout(5000),
     }).catch(() => null);
   }
   const response = new NextResponse(null, { status: 204 });

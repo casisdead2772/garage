@@ -38,19 +38,3 @@ export function clearAuthCookies(response: NextResponse) {
   response.cookies.set({ name: ACCESS_COOKIE, value: '', httpOnly: true, path: '/', maxAge: 0 });
   response.cookies.set({ name: REFRESH_COOKIE, value: '', httpOnly: true, path: '/', maxAge: 0 });
 }
-
-export async function refreshSession(refreshToken: string): Promise<AuthResponse | null> {
-  try {
-    const response = await fetch(`${apiBaseUrl()}/api/v1/auth/refresh`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ refresh_token: refreshToken }),
-      cache: 'no-store',
-      signal: AbortSignal.timeout(4000),
-    });
-    if (!response.ok) return null;
-    return await response.json() as AuthResponse;
-  } catch {
-    return null;
-  }
-}

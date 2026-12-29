@@ -69,17 +69,35 @@ type updatePointInput struct {
 }
 
 type adminUpdatePointInput struct {
-	UpdatedAt         string                 `json:"updated_at"`
-	Name              nullableString         `json:"name"`
-	NameRU            nullableString         `json:"name_ru"`
-	Category          nullableString         `json:"category"`
-	Brand             nullableString         `json:"brand"`
-	Phone             nullableString         `json:"phone"`
-	Website           nullableString         `json:"website"`
-	OpeningHours      nullableString         `json:"opening_hours"`
-	OpeningHoursRules openingHoursRulesInput `json:"opening_hours_rules"`
-	Description       nullableString         `json:"description"`
-	PriceCategory     nullableString         `json:"price_category"`
+	UpdatedAt          string                 `json:"updated_at"`
+	Name               nullableString         `json:"name"`
+	NameRU             nullableString         `json:"name_ru"`
+	Category           nullableString         `json:"category"`
+	Brand              nullableString         `json:"brand"`
+	Phone              nullableString         `json:"phone"`
+	Website            nullableString         `json:"website"`
+	OpeningHours       nullableString         `json:"opening_hours"`
+	OpeningHoursRules  openingHoursRulesInput `json:"opening_hours_rules"`
+	Description        nullableString         `json:"description"`
+	PriceCategory      nullableString         `json:"price_category"`
+	TimeZone           nullableString         `json:"time_zone"`
+	BookingMode        nullableString         `json:"booking_mode"`
+	VerificationStatus nullableString         `json:"verification_status"`
+	OperatorName       nullableString         `json:"operator_name"`
+	adminLocationPatch
+	// IsActive false hides a closed service from the catalog and booking.
+	IsActive *bool `json:"is_active"`
+}
+
+// adminLocationPatch is shared with the cabinet: both must send a pair of coordinates.
+type adminLocationPatch struct {
+	Address     nullableString `json:"address"`
+	City        nullableString `json:"city"`
+	Street      nullableString `json:"street"`
+	HouseNumber nullableString `json:"housenumber"`
+	Postcode    nullableString `json:"postcode"`
+	Latitude    *float64       `json:"latitude"`
+	Longitude   *float64       `json:"longitude"`
 }
 
 // Point is the service-cabinet representation of a point. Nullable profile
@@ -96,7 +114,11 @@ type Point struct {
 	OpeningHours       *string             `json:"opening_hours"`
 	OpeningHoursRules  []openinghours.Rule `json:"opening_hours_rules"`
 	Description        *string             `json:"description"`
+	OperatorName       *string             `json:"operator_name"`
 	Address            *string             `json:"address"`
+	Street             *string             `json:"street"`
+	HouseNumber        *string             `json:"housenumber"`
+	Postcode           *string             `json:"postcode"`
 	City               string              `json:"city"`
 	Latitude           float64             `json:"latitude"`
 	Longitude          float64             `json:"longitude"`
@@ -106,6 +128,7 @@ type Point struct {
 	ClaimStatus        string              `json:"claim_status"`
 	VerificationStatus string              `json:"verification_status"`
 	IsActive           bool                `json:"is_active"`
+	QualityFlags       []string            `json:"quality_flags"`
 	MembershipRole     string              `json:"membership_role,omitempty"`
 	CreatedAt          time.Time           `json:"created_at"`
 	UpdatedAt          time.Time           `json:"updated_at"`

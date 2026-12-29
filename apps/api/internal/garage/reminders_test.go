@@ -1,9 +1,6 @@
 package garage
 
-import (
-	"testing"
-	"time"
-)
+import "testing"
 
 func TestReminderInputAcceptsStandaloneDueAndLegacyRecurrence(t *testing.T) {
 	dueDate := "2027-02-01"
@@ -32,53 +29,28 @@ func TestReminderInputRejectsMissingScheduleAndInvalidDue(t *testing.T) {
 	}
 }
 
-func TestCalculateDueWithoutMaintenanceEntry(t *testing.T) {
-	dueDate := time.Now().Add(30 * 24 * time.Hour).Format("2006-01-02")
-	item := MaintenanceReminder{
-		Title:             "Осмотр",
-		NextDueDate:       &dueDate,
-		NextDueOdometerKm: reminderTestInt(260000),
-		IsActive:          true,
-	}
-	calculateDue(&item, nil, reminderTestInt(250000), time.UTC)
-	if item.LastPerformedOn != nil {
-		t.Fatal("standalone reminder acquired a maintenance date")
-	}
-	if item.RemainingKm == nil || *item.RemainingKm != 10000 {
-		t.Fatalf("unexpected remaining distance: %v", item.RemainingKm)
-	}
-	if item.IsOverdue {
-		t.Fatal("future standalone reminder is overdue")
-	}
-}
-
-func TestCalculateDueWithoutCurrentOdometer(t *testing.T) {
-	item := MaintenanceReminder{NextDueOdometerKm: reminderTestInt(260000), IsActive: true}
-	calculateDue(&item, nil, nil, time.UTC)
-	if item.RemainingKm != nil || item.IsOverdue {
-		t.Fatalf("unknown current odometer produced distance status: %#v", item)
-	}
-}
-
-func TestCalculateDuePrefersLatestLinkedMaintenance(t *testing.T) {
-	manualDate := "2027-01-01"
-	manualOdometer := 999999
-	lastPerformedOn := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
-	lastOdometer := 250000
-	item := MaintenanceReminder{
-		RepeatEveryKm:     reminderTestInt(10000),
-		RepeatEveryMonths: reminderTestInt(12),
-		NextDueDate:       &manualDate,
-		NextDueOdometerKm: &manualOdometer,
-		LastOdometerKm:    &lastOdometer,
-		IsActive:          true,
-	}
-	calculateDue(&item, &lastPerformedOn, reminderTestInt(251000), time.UTC)
-	if item.NextDueDate == nil || *item.NextDueDate != "2027-12-01" {
-		t.Fatalf("unexpected recurring due date: %v", item.NextDueDate)
-	}
-	if item.NextDueOdometerKm == nil || *item.NextDueOdometerKm != 260000 || item.RemainingKm == nil || *item.RemainingKm != 9000 {
-		t.Fatalf("unexpected recurring odometer: %#v", item)
+func TestDueStatus(t *testing.T) {
+	const today = "2026-12-24"
+	for _, test := range []struct {
+		name        string
+		date        *string
+		km, current *int
+		paused      bool
+		remaining   *int
+		overdue     bool
+	}{
+		{name: "both ahead", date: reminderTestString("2027-01-01"), km: reminderTestInt(260000), current: reminderTestInt(250000), remaining: reminderTestInt(10000)},
+		{name: "the date comes first", date: reminderTestString("2026-12-23"), km: reminderTestInt(260000), current: reminderTestInt(250000), remaining: reminderTestInt(10000), overdue: true},
+		{name: "the mileage comes first", date: reminderTestString("2027-01-01"), km: reminderTestInt(249999), current: reminderTestInt(250000), remaining: reminderTestInt(-1), overdue: true},
+		{name: "due today is not overdue", date: reminderTestString(today)},
+		{name: "unknown current mileage", km: reminderTestInt(260000)},
+		{name: "paused", date: reminderTestString("2026-01-01"), paused: true},
+	} {
+		item := MaintenanceReminder{NextDueDate: test.date, NextDueOdometerKm: test.km, IsActive: !test.paused}
+		setDueStatus(&item, test.current, today)
+		if !equal(item.RemainingKm, test.remaining) || item.IsOverdue != test.overdue {
+			t.Errorf("%s: remaining %v, overdue %t", test.name, item.RemainingKm, item.IsOverdue)
+		}
 	}
 }
 

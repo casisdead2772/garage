@@ -1,27 +1,22 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
-import { ServicePointCreateForm } from '@/components/service-point-create-form';
+import { AccessNotice } from '@/components/access-notice';
+import { Breadcrumbs } from '@/components/breadcrumbs';
+import { PageHeader } from '@/components/page-header';
+import { ServicePointCreateForm } from '@/components/service-point/service-point-create-form';
+import { adminAccess } from '@/lib/auth';
 
 export const metadata: Metadata = {
   title: 'Новая карточка сервиса',
 };
 
-export default function NewServicePage() {
+export default async function NewServicePage() {
+  const access = await adminAccess();
+
   return (
     <>
-      <nav className="breadcrumbs" aria-label="Хлебные крошки">
-        <Link href="/services">Сервисы</Link>
-        <span aria-hidden="true">/</span>
-        <span>Новая карточка</span>
-      </nav>
-      <div className="page-heading">
-        <div>
-          <p className="eyebrow">Ручное пополнение каталога</p>
-          <h1 className="page-title">Новая карточка сервиса</h1>
-          <p className="page-lead">Укажите фактический адрес и координаты точки обслуживания.</p>
-        </div>
-      </div>
-      <ServicePointCreateForm />
+      <Breadcrumbs current="Новая карточка" />
+      <PageHeader title="Новая карточка сервиса" />
+      {access.status === 'admin' ? <ServicePointCreateForm /> : <AccessNotice access={access} nextPath="/services/new" />}
     </>
   );
 }

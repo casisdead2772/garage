@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v4"
 )
@@ -20,17 +21,31 @@ func NewService(pool *pgxpool.Pool) *Service {
 }
 
 func (s *Service) ListOffers(ctx context.Context, userID, pointID string) ([]Offer, error) {
-	return s.store.ListOffers(ctx, s.pool, userID, pointID)
+	if _, err := memberRole(ctx, s.pool, userID, pointID, false); err != nil {
+		return nil, err
+	}
+	return s.store.ListOffers(ctx, s.pool, pointID)
+}
+
+// lockPoint checks who may change the price list and locks the point.
+type lockPoint func(ctx context.Context, tx pgx.Tx) error
+
+func (s *Service) asMember(userID, pointID string) lockPoint {
+	return func(ctx context.Context, tx pgx.Tx) error { return s.store.LockManagedPoint(ctx, tx, userID, pointID) }
 }
 
 func (s *Service) CreateOffer(ctx context.Context, userID, pointID string, input OfferInput) (Offer, error) {
+	return s.createOffer(ctx, s.asMember(userID, pointID), userID, pointID, input)
+}
+
+func (s *Service) createOffer(ctx context.Context, lock lockPoint, userID, pointID string, input OfferInput) (Offer, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return Offer{}, fmt.Errorf("begin service offer creation: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	if err := s.store.LockManagedPoint(ctx, tx, userID, pointID); err != nil {
+	if err := lock(ctx, tx); err != nil {
 		return Offer{}, err
 	}
 	if err := s.store.LockActiveWork(ctx, tx, input.WorkID); err != nil {
@@ -52,13 +67,23 @@ func (s *Service) ReplaceOffer(
 	input OfferInput,
 	expectedUpdatedAt time.Time,
 ) (Offer, error) {
+	return s.replaceOffer(ctx, s.asMember(userID, pointID), userID, pointID, offerID, input, expectedUpdatedAt)
+}
+
+func (s *Service) replaceOffer(
+	ctx context.Context,
+	lock lockPoint,
+	userID, pointID, offerID string,
+	input OfferInput,
+	expectedUpdatedAt time.Time,
+) (Offer, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return Offer{}, fmt.Errorf("begin service offer replacement: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	if err := s.store.LockManagedPoint(ctx, tx, userID, pointID); err != nil {
+	if err := lock(ctx, tx); err != nil {
 		return Offer{}, err
 	}
 	current, err := s.store.LockOffer(ctx, tx, pointID, offerID)

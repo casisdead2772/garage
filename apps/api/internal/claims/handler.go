@@ -37,12 +37,17 @@ type Handler struct {
 	service *service
 }
 
-func NewHandler(pool *pgxpool.Pool) *Handler {
-	return &Handler{service: newService(pool)}
+func NewHandler(pool *pgxpool.Pool, options Options) *Handler {
+	return &Handler{service: newService(pool, options)}
 }
 
 func (h *Handler) Register(e *echo.Echo, requireAuth echo.MiddlewareFunc) {
 	e.POST("/api/v1/auto-service-points/:id/claims", h.Create, requireAuth)
+	e.GET("/api/v1/service/claimable-points", h.SearchClaimable, requireAuth)
+	e.GET("/api/v1/service/claimable-points/:id", h.GetClaimable, requireAuth)
+	e.POST("/api/v1/service/claimable-points/:id/code", h.SendClaimCode, requireAuth)
+	e.POST("/api/v1/service/claimable-points/:id/verify", h.VerifyClaimCode, requireAuth)
+
 	admin := []echo.MiddlewareFunc{requireAuth, auth.RequireRoles("admin")}
 	e.GET("/api/v1/admin/claims", h.List, admin...)
 	e.POST("/api/v1/admin/claims/:id/approve", h.Approve, admin...)

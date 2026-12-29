@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { apiBaseUrl, setAuthCookies, type AuthResponse } from "../../../../../lib/auth";
+import { apiBaseUrl, setAuthCookies, type AuthResponse } from "@/lib/auth";
 
 export async function POST(request: Request) {
   try {

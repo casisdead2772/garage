@@ -1,5 +1,5 @@
-import { apiBaseUrl } from "../../../../lib/auth";
-import { isSafeGeneratedImageFilename } from "../../../../lib/service-point-image";
+import { apiBaseUrl } from "@/lib/auth";
+import { isSafeGeneratedImageFilename } from "@/lib/service-point-image";
 
 export async function GET(
   request: Request,

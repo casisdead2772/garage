@@ -1,5 +1,5 @@
-import { appConfig } from "../config/app";
-import type { ServiceOffer, WorkLevel } from "./service-offers";
+import { appConfig } from "@/config/app";
+import type { ServiceOffer, WorkLevel } from "@/lib/service-offers";
 
 export const CATEGORY_LABELS = {
   car_repair: "СТО",
@@ -58,7 +58,12 @@ export type AutoServicePoint = {
   image_url: string;
   time_zone: string;
   price_category: "" | keyof typeof PRICE_CATEGORY_LABELS;
+  /** The setting of the service. Buttons follow online_booking. */
   booking_mode: "none" | "slots" | "request" | "both";
+  /** What the API accepts now: free times, requests, both or only a call. */
+  online_booking: "none" | "slots" | "request" | "both";
+  /** The car can be left for a day without choosing an hour. Independent of online_booking. */
+  day_booking: boolean;
   claim_status: "unclaimed" | "pending" | "claimed";
   verification_status: "unverified" | "verified" | "rejected";
   quality_flags: string[];
@@ -100,10 +105,28 @@ export function formatDistance(distanceMeters: number | null | undefined): strin
   }).format(distanceMeters / 1000)} км`;
 }
 
-export function bookingModeLabel(mode: AutoServicePoint["booking_mode"]): string {
-  if (mode === "slots" || mode === "both") return "Можно выбрать время";
+type BookingOptions = Pick<AutoServicePoint, "online_booking" | "day_booking">;
+
+/** Clients can book or at least ask for a time on the site. */
+export function isBookable({ online_booking: mode, day_booking: byDay }: BookingOptions): boolean {
+  return byDay || mode !== "none";
+}
+
+export function onlineBookingLabel({ online_booking: mode, day_booking: byDay }: BookingOptions): string {
+  const byTime = mode === "slots" || mode === "both";
+  if (byDay) return byTime ? "Можно выбрать день или время" : "Можно выбрать день";
+  if (byTime) return "Можно выбрать время";
   if (mode === "request") return "Нужно согласовать время";
   return "Онлайн-запись недоступна";
+}
+
+/** A service that only takes requests confirms the time itself, so the button does not promise a visit. */
+export function bookingActionLabel({ online_booking: mode, day_booking: byDay }: BookingOptions): string {
+  return mode === "request" && !byDay ? "Оставить заявку" : "Записаться";
+}
+
+export function phoneHref(phone: string): string {
+  return `tel:${phone.replace(/[^+\d]/g, "")}`;
 }
 
 export function displayName(point: AutoServicePoint): string {

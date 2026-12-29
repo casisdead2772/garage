@@ -3,7 +3,6 @@ package serviceprofile
 import (
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/labstack/echo/v4"
 
@@ -49,13 +48,11 @@ func (input *adminCreatePointInput) normalize() error {
 	if input.City == "" {
 		input.City = "Город"
 	}
+	// A default would silently shift opening hours and bookings.
 	if input.TimeZone == "" {
-		input.TimeZone = "UTC"
+		return echo.NewHTTPError(http.StatusBadRequest, "Time zone is required")
 	}
-	if input.TimeZone == "Local" {
-		return echo.NewHTTPError(http.StatusBadRequest, "Time zone must be a valid IANA name")
-	}
-	if _, err := time.LoadLocation(input.TimeZone); err != nil {
+	if !validTimeZone(input.TimeZone) {
 		return echo.NewHTTPError(http.StatusBadRequest, "Time zone must be a valid IANA name")
 	}
 	if input.OpeningHours.Set && input.OpeningHours.Value == nil {
@@ -64,11 +61,8 @@ func (input *adminCreatePointInput) normalize() error {
 	if input.OpeningHoursRules.Set && input.OpeningHoursRules.Null {
 		return echo.NewHTTPError(http.StatusBadRequest, "opening_hours_rules must not be null")
 	}
-	if input.Latitude == nil || *input.Latitude < -90 || *input.Latitude > 90 {
-		return echo.NewHTTPError(http.StatusBadRequest, "Latitude must be between -90 and 90")
-	}
-	if input.Longitude == nil || *input.Longitude < -180 || *input.Longitude > 180 {
-		return echo.NewHTTPError(http.StatusBadRequest, "Longitude must be between -180 and 180")
+	if err := validateCoordinates(input.Latitude, input.Longitude); err != nil {
+		return err
 	}
 	if input.PriceCategory != "" && input.PriceCategory != "economy" && input.PriceCategory != "medium" && input.PriceCategory != "premium" {
 		return echo.NewHTTPError(http.StatusBadRequest, "Price category must be economy, medium or premium")

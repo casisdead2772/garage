@@ -7,6 +7,7 @@ import {
   setAuthCookies,
   type AuthResponse,
 } from './auth';
+import { refreshSession } from './session-refresh';
 
 export async function fetchWithSession(path: string, init: RequestInit) {
   const store = await cookies();
@@ -25,14 +26,8 @@ export async function fetchWithSession(path: string, init: RequestInit) {
   let upstream = await call(token);
   const refresh = store.get(REFRESH_COOKIE)?.value;
   if (upstream.status === 401 && refresh) {
-    const refreshResponse = await fetch(`${apiBaseUrl()}/api/v1/auth/refresh`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ refresh_token: refresh }),
-      cache: 'no-store',
-    });
-    if (refreshResponse.ok) {
-      refreshed = (await refreshResponse.json()) as AuthResponse;
+    refreshed = await refreshSession(refresh);
+    if (refreshed) {
       token = refreshed.access_token;
       upstream = await call(token);
     }
@@ -41,7 +36,7 @@ export async function fetchWithSession(path: string, init: RequestInit) {
 }
 
 export async function protectedResponse(upstream: Response, refreshed: AuthResponse | null) {
-  const response = new NextResponse(await upstream.text(), {
+  const response = new NextResponse(upstream.status === 204 ? null : await upstream.text(), {
     status: upstream.status,
     headers: { 'content-type': upstream.headers.get('content-type') ?? 'application/json' },
   });

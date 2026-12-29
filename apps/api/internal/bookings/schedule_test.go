@@ -25,6 +25,27 @@ func TestLocalBookingScheduleInputNormalize(t *testing.T) {
 	}
 }
 
+func TestLocalBookingScheduleInputSplitsTheNight(t *testing.T) {
+	input := validLocalScheduleInput()
+	input.Rules = nil
+	for weekday := range 7 {
+		input.Rules = append(input.Rules,
+			openinghours.Rule{Weekday: weekday, OpensAt: localScheduleTime("10:00"), ClosesAt: localScheduleTime("13:00")},
+			openinghours.Rule{Weekday: weekday, OpensAt: localScheduleTime("18:00"), ClosesAt: localScheduleTime("02:00")})
+	}
+	if err := input.normalize(); err != nil {
+		t.Fatal(err)
+	}
+	if len(input.Rules) != 21 {
+		t.Fatalf("got %d rules: %v", len(input.Rules), input.Rules)
+	}
+	for index, want := range []string{"00:00-02:00", "10:00-13:00", "18:00-00:00"} {
+		if rule := input.Rules[index]; rule.Weekday != 0 || *rule.OpensAt+"-"+*rule.ClosesAt != want {
+			t.Fatalf("rule %d = %#v, want %s", index, rule, want)
+		}
+	}
+}
+
 func TestLocalBookingScheduleInputNormalizeRejectsInvalidRules(t *testing.T) {
 	tests := map[string]func(*localBookingScheduleInput){
 		"incomplete week":   func(input *localBookingScheduleInput) { input.Rules = input.Rules[:6] },
@@ -34,14 +55,15 @@ func TestLocalBookingScheduleInputNormalizeRejectsInvalidRules(t *testing.T) {
 		},
 		"open without time": func(input *localBookingScheduleInput) { input.Rules[0].OpensAt = nil },
 		"seconds":           func(input *localBookingScheduleInput) { input.Rules[0].OpensAt = localScheduleTime("08:30:00") },
-		"overnight": func(input *localBookingScheduleInput) {
+		"overlap": func(input *localBookingScheduleInput) {
+			input.Rules = append(input.Rules, openinghours.Rule{Weekday: 0, OpensAt: localScheduleTime("12:00"), ClosesAt: localScheduleTime("13:00")})
+		},
+		"night into a closed day": func(input *localBookingScheduleInput) {
 			input.Rules[0].OpensAt = localScheduleTime("22:00")
 			input.Rules[0].ClosesAt = localScheduleTime("02:00")
 		},
-		"full day": func(input *localBookingScheduleInput) {
-			input.Rules[0].OpensAt = localScheduleTime("00:00")
-			input.Rules[0].ClosesAt = localScheduleTime("00:00")
-		},
+		"empty interval": func(input *localBookingScheduleInput) { input.Rules[0].ClosesAt = localScheduleTime("08:30") },
+		"nothing open":   func(input *localBookingScheduleInput) { input.Rules[0] = openinghours.Rule{Weekday: 0, IsClosed: true} },
 		"short duration": func(input *localBookingScheduleInput) { input.SlotDurationMinutes = 4 },
 		"long duration":  func(input *localBookingScheduleInput) { input.SlotDurationMinutes = 241 },
 		"bad time zone":  func(input *localBookingScheduleInput) { input.TimeZone = "city" },

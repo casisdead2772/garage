@@ -2,41 +2,34 @@ package bookings
 
 import (
 	"net/http"
-	"strings"
 
 	"github.com/labstack/echo/v4"
-
-	"pasat/apps/api/internal/request"
 )
 
 func (h *Handler) GetBookingSchedule(c echo.Context) error {
-	pointID := strings.TrimSpace(c.Param("id"))
-	if !uuidPattern.MatchString(pointID) {
-		return echo.NewHTTPError(http.StatusBadRequest, "id must be a UUID")
-	}
-	response, err := h.service.GetBookingSchedule(c.Request().Context(), pointID)
+	pointID, err := uuidParam(c, "point_id")
 	if err != nil {
-		return asHTTPError(err)
+		return err
 	}
-	return c.JSON(http.StatusOK, response)
+	return respond(c, http.StatusOK)(h.service.GetBookingSchedule(c.Request().Context(), userID(c), pointID))
 }
 
 func (h *Handler) PutBookingSchedule(c echo.Context) error {
-	pointID := strings.TrimSpace(c.Param("id"))
-	if !uuidPattern.MatchString(pointID) {
-		return echo.NewHTTPError(http.StatusBadRequest, "id must be a UUID")
-	}
-	var input localBookingScheduleInput
-	if err := request.JSON(c, &input); err != nil {
+	pointID, err := uuidParam(c, "point_id")
+	if err != nil {
 		return err
 	}
-	if err := input.normalize(); err != nil {
-		return asHTTPError(err)
+	var input localBookingScheduleInput
+	if err := readInput(c, &input); err != nil {
+		return err
 	}
+	return respond(c, http.StatusOK)(h.service.PutBookingSchedule(c.Request().Context(), userID(c), pointID, input))
+}
 
-	response, err := h.service.PutBookingSchedule(c.Request().Context(), pointID, input)
+func (h *Handler) DeleteBookingSchedule(c echo.Context) error {
+	pointID, err := uuidParam(c, "point_id")
 	if err != nil {
-		return asHTTPError(err)
+		return err
 	}
-	return c.JSON(http.StatusOK, response)
+	return respond(c, http.StatusOK)(h.service.DeleteBookingSchedule(c.Request().Context(), userID(c), pointID))
 }

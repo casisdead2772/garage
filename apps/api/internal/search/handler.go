@@ -12,7 +12,11 @@ import (
 	"github.com/labstack/echo/v4"
 )
 
-const maxRadiusMeters = 100000
+const (
+	maxRadiusMeters  = 100000
+	maxTextLength    = 200
+	maxCarMakeLength = 100
+)
 
 var tagSlugPattern = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
 
@@ -41,6 +45,7 @@ func NewHandler(service *Service, weights Weights) *Handler {
 
 func (h *Handler) Register(e *echo.Echo) {
 	e.GET("/api/v1/auto-service-points", h.List)
+	e.GET("/api/v1/search/suggest", h.Suggest)
 }
 
 func (h *Handler) List(c echo.Context) error {
@@ -58,12 +63,28 @@ func (h *Handler) List(c echo.Context) error {
 	return c.JSON(http.StatusOK, page)
 }
 
+func (h *Handler) Suggest(c echo.Context) error {
+	text := strings.TrimSpace(c.QueryParam("q"))
+	if len([]rune(text)) > maxTextLength {
+		return echo.NewHTTPError(http.StatusBadRequest, "q must contain at most 200 characters")
+	}
+	suggestions, err := h.service.Suggest(c.Request().Context(), text)
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, suggestions)
+}
+
 func parseQuery(c echo.Context, weights Weights) (Query, error) {
 	result := Query{Limit: 1000, Weights: weights}
 	result.Text = strings.TrimSpace(c.QueryParam("q"))
-	result.SearchText = normalizeSearchQuery(result.Text)
-	if len([]rune(result.Text)) > 200 {
+	if len([]rune(result.Text)) > maxTextLength {
 		return result, fmt.Errorf("q must contain at most 200 characters")
+	}
+
+	result.CarMake = strings.TrimSpace(c.QueryParam("car_make"))
+	if len([]rune(result.CarMake)) > maxCarMakeLength {
+		return result, fmt.Errorf("car_make must contain at most 100 characters")
 	}
 
 	seenCategories := make(map[string]struct{})

@@ -10,19 +10,27 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"pasat/apps/api/internal/config"
+	"pasat/apps/api/internal/garage"
 	"pasat/apps/api/internal/httpserver"
 	"pasat/apps/api/internal/logging"
+	"pasat/apps/api/internal/messaging"
+	"pasat/apps/api/internal/notifications"
 )
 
 // shutdownTimeout bounds graceful shutdown: in-flight requests get this
 // much time to complete after a termination signal.
 const shutdownTimeout = 10 * time.Second
+
+// notificationConns: five workers rarely query at the same moment, and one
+// connection holds the Telegram lock.
+const notificationConns = 5
 
 func main() {
 	if err := run(); err != nil {
@@ -55,6 +63,16 @@ func run() error {
 		logger.Warn("database is not reachable at startup; readiness will report it",
 			slog.String("error", err.Error()))
 	}
+
+	stopNotifications, err := startNotifications(cfg, logger)
+	if err != nil {
+		return err
+	}
+	defer stopNotifications()
+
+	cleanupCtx, stopCleanup := context.WithCancel(context.Background())
+	defer stopCleanup()
+	go garage.NewCleaner(pool, cfg.PrivateDir).Run(cleanupCtx, logger)
 
 	e := httpserver.New(cfg, logger, pool)
 	address := httpserver.Address(cfg)
@@ -91,8 +109,46 @@ func run() error {
 	if err := <-errCh; err != nil {
 		return fmt.Errorf("http server: %w", err)
 	}
+	stopNotifications()
 	logger.Info("http server stopped")
 	return nil
+}
+
+// startNotifications runs the worker inside the API process: it needs no other
+// container, and any number of replicas may run it because events are claimed in
+// the database. Its own small pool keeps it from taking connections of requests.
+// The returned function stops it and waits for the messages in progress.
+func startNotifications(cfg *config.Config, logger *slog.Logger) (func(), error) {
+	poolConfig, err := pgxpool.ParseConfig(cfg.DatabaseURL)
+	if err != nil {
+		return nil, fmt.Errorf("create notification pool: %w", err)
+	}
+	poolConfig.MaxConns = notificationConns
+	pool, err := pgxpool.NewWithConfig(context.Background(), poolConfig)
+	if err != nil {
+		return nil, fmt.Errorf("create notification pool: %w", err)
+	}
+	dispatcher := notifications.NewDispatcher(pool, notifications.Options{
+		SMS:       messaging.NewSMS(cfg.Environment, httpserver.SMSConfig(cfg), logger),
+		Telegram:  messaging.NewTelegram(cfg.TelegramURL, cfg.TelegramBotToken),
+		PublicURL: cfg.PublicURL, Location: cfg.Location,
+	}, logger)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		dispatcher.Run(ctx)
+	}()
+	return sync.OnceFunc(func() {
+		cancel()
+		select {
+		case <-done:
+			pool.Close()
+		case <-time.After(shutdownTimeout):
+			// The events in progress are returned to the queue by any replica later.
+			logger.Warn("notification worker did not stop in time")
+		}
+	}), nil
 }
 
 // readyTimeout bounds the optional startup ping; it intentionally reuses the

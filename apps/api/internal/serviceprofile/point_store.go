@@ -11,15 +11,17 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/labstack/echo/v4"
 
+	"pasat/apps/api/internal/bookings"
 	"pasat/apps/api/internal/openinghours"
+	"pasat/apps/api/internal/searchindex"
 )
 
 const pointSelection = `
 	SELECT s.id::text, s.name, s.name_ru, s.category, s.brand,
 		COALESCE(s.phone_normalized, s.phone), s.website, s.image_url, s.opening_hours, s.description,
-		s.address, s.city, ST_Y(s.location::geometry), ST_X(s.location::geometry),
+		s.operator_name, s.address, s.street, s.housenumber, s.postcode, s.city, ST_Y(s.location::geometry), ST_X(s.location::geometry),
 		s.time_zone, s.price_category, s.booking_mode, s.claim_status,
-		s.verification_status, s.is_active, m.role, s.created_at, s.updated_at, opening_hours.rules
+		s.verification_status, s.is_active, s.quality_flags, m.role, s.created_at, s.updated_at, opening_hours.rules
 	FROM auto_service_points s
 	JOIN auto_service_point_memberships m
 		ON m.auto_service_point_id = s.id AND m.status = 'active'
@@ -28,9 +30,9 @@ const pointSelection = `
 const adminPointSelection = `
 	SELECT s.id::text, s.name, s.name_ru, s.category, s.brand,
 		COALESCE(s.phone_normalized, s.phone), s.website, s.image_url, s.opening_hours, s.description,
-		s.address, s.city, ST_Y(s.location::geometry), ST_X(s.location::geometry),
+		s.operator_name, s.address, s.street, s.housenumber, s.postcode, s.city, ST_Y(s.location::geometry), ST_X(s.location::geometry),
 		s.time_zone, s.price_category, s.booking_mode, s.claim_status,
-		s.verification_status, s.is_active, '', s.created_at, s.updated_at, opening_hours.rules
+		s.verification_status, s.is_active, s.quality_flags, '', s.created_at, s.updated_at, opening_hours.rules
 	FROM auto_service_points s
 ` + openinghours.RulesLateralJoin
 
@@ -75,6 +77,7 @@ func (s *Store) ListPoints(ctx context.Context, db querier, userID string) ([]Po
 	return items, nil
 }
 
+// LockManagedPoint locks the point for a change of the card. Staff only see it.
 func (s *Store) LockManagedPoint(
 	ctx context.Context,
 	tx pgx.Tx,
@@ -82,19 +85,22 @@ func (s *Store) LockManagedPoint(
 	expectedUpdatedAt *time.Time,
 ) error {
 	var currentUpdatedAt time.Time
+	var role string
 	err := tx.QueryRow(ctx, `
-		SELECT s.updated_at
+		SELECT s.updated_at, m.role
 		FROM auto_service_points s
 		JOIN auto_service_point_memberships m ON m.auto_service_point_id = s.id
 		WHERE s.id = $1::uuid AND m.user_id = $2::uuid AND m.status = 'active'
-			AND m.role IN ('owner', 'manager', 'staff')
 		FOR UPDATE OF s, m
-	`, pointID, userID).Scan(&currentUpdatedAt)
+	`, pointID, userID).Scan(&currentUpdatedAt, &role)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return echo.NewHTTPError(http.StatusNotFound, "Auto service point not found")
 	}
 	if err != nil {
 		return fmt.Errorf("lock managed service point: %w", err)
+	}
+	if role != "owner" && role != "manager" {
+		return echo.NewHTTPError(http.StatusForbidden, "Only the owner and managers can edit the card")
 	}
 	if expectedUpdatedAt != nil && !currentUpdatedAt.Equal(*expectedUpdatedAt) {
 		return echo.NewHTTPError(http.StatusConflict, "Auto service point was changed; refresh and try again")
@@ -148,7 +154,7 @@ func (s *Store) UpdateManagedPoint(
 		WHERE s.id = $1::uuid AND EXISTS (
 			SELECT 1 FROM auto_service_point_memberships m
 			WHERE m.auto_service_point_id = s.id AND m.user_id = $2::uuid
-				AND m.status = 'active' AND m.role IN ('owner', 'manager', 'staff')
+				AND m.status = 'active' AND m.role IN ('owner', 'manager')
 		)
 	`, pointID, userID,
 		input.Phone.Set, input.Phone.Value,
@@ -157,7 +163,15 @@ func (s *Store) UpdateManagedPoint(
 		input.Description.Set, input.Description.Value,
 		resolvedHours.Changed,
 	)
-	return err
+	if err != nil {
+		return err
+	}
+	if input.Phone.Set {
+		if err := s.SetPrimaryPhone(ctx, tx, pointID, input.Phone.Value); err != nil {
+			return err
+		}
+	}
+	return searchindex.Points(ctx, tx, pointID)
 }
 
 func (s *Store) LockAdminPoint(ctx context.Context, tx pgx.Tx, pointID string) (time.Time, error) {
@@ -189,6 +203,13 @@ func (s *Store) UpdateAdminPoint(
 			opening_hours_origin = CASE WHEN $20 THEN 'manual' ELSE opening_hours_origin END,
 			description = CASE WHEN $16 THEN $17::text ELSE description END,
 			price_category = CASE WHEN $18 THEN $19::text ELSE price_category END,
+			is_active = COALESCE($21::boolean, is_active),
+			time_zone = COALESCE($22, time_zone),
+			booking_mode = COALESCE($23, booking_mode),
+			quality_flags = CASE WHEN $23::text IS NULL OR $26 = ANY(quality_flags) THEN quality_flags
+				ELSE array_append(quality_flags, $26) END,
+			verification_status = COALESCE($24, verification_status),
+			operator_name = CASE WHEN $27 THEN $25::text ELSE operator_name END,
 			updated_at = now()
 		WHERE id = $1::uuid
 	`, pointID,
@@ -201,9 +222,22 @@ func (s *Store) UpdateAdminPoint(
 		resolvedHours.Changed, resolvedHours.Value,
 		input.Description.Set, input.Description.Value,
 		input.PriceCategory.Set, input.PriceCategory.Value,
-		resolvedHours.Changed,
+		resolvedHours.Changed, input.IsActive,
+		input.TimeZone.Value, input.BookingMode.Value, input.VerificationStatus.Value,
+		input.OperatorName.Value, bookings.ManualModeFlag, input.OperatorName.Set,
 	)
-	return err
+	if err != nil {
+		return fmt.Errorf("update admin service point: %w", err)
+	}
+	if input.Phone.Set {
+		if err := s.SetPrimaryPhone(ctx, tx, pointID, input.Phone.Value); err != nil {
+			return err
+		}
+	}
+	if !input.adminLocationPatch.set() {
+		return searchindex.Points(ctx, tx, pointID)
+	}
+	return s.UpdateLocation(ctx, tx, pointID, input.adminLocationPatch)
 }
 
 func (s *Store) CreateAdminPoint(
@@ -231,25 +265,23 @@ func (s *Store) CreateAdminPoint(
 		input.Address, input.City, *input.Longitude, *input.Latitude, input.TimeZone,
 	).Scan(&pointID)
 	if err != nil {
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == "22023" {
-			return "", echo.NewHTTPError(http.StatusBadRequest, "Time zone must be accepted by PostgreSQL")
-		}
 		return "", fmt.Errorf("create admin service point: %w", err)
 	}
-	return pointID, nil
+	if err := s.SetPrimaryPhone(ctx, tx, pointID, phone); err != nil {
+		return "", err
+	}
+	return pointID, searchindex.Points(ctx, tx, pointID)
 }
 
-func (s *Store) CreateAdminPointSource(ctx context.Context, tx pgx.Tx, pointID string) error {
+func (s *Store) CreatePointSource(ctx context.Context, tx pgx.Tx, pointID, source, attribution string) error {
 	_, err := tx.Exec(ctx, `
 		INSERT INTO auto_service_point_sources (
 			auto_service_point_id, source, external_id, source_url,
 			source_attribution, source_license, source_license_url, retrieved_at
 		) VALUES (
-			$1::uuid, 'admin_manual', $1, '',
-			'Создано администратором Pasat', 'not stated', '', now()
+			$1::uuid, $2, $1, '', $3, 'not stated', '', now()
 		)
-	`, pointID)
+	`, pointID, source, attribution)
 	return err
 }
 
@@ -303,7 +335,8 @@ func (s *Store) LoadPointPhoto(ctx context.Context, tx pgx.Tx, pointID string) (
 	return oldImageURL, nil
 }
 
-func (s *Store) UpdatePointPhoto(ctx context.Context, tx pgx.Tx, pointID, imageURL string) error {
+// UpdatePointPhoto removes the photo when imageURL is nil.
+func (s *Store) UpdatePointPhoto(ctx context.Context, tx pgx.Tx, pointID string, imageURL *string) error {
 	_, err := tx.Exec(ctx, `
 		UPDATE auto_service_points SET image_url = $2, updated_at = now() WHERE id = $1::uuid
 	`, pointID, imageURL)
@@ -333,9 +366,9 @@ func scanPoint(row rowScanner) (Point, error) {
 	err := row.Scan(
 		&point.ID, &point.Name, &point.NameRU, &point.Category, &point.Brand,
 		&point.Phone, &point.Website, &point.ImageURL, &legacyOpeningHours, &point.Description,
-		&point.Address, &point.City, &point.Latitude, &point.Longitude,
+		&point.OperatorName, &point.Address, &point.Street, &point.HouseNumber, &point.Postcode, &point.City, &point.Latitude, &point.Longitude,
 		&point.TimeZone, &point.PriceCategory, &point.BookingMode,
-		&point.ClaimStatus, &point.VerificationStatus, &point.IsActive,
+		&point.ClaimStatus, &point.VerificationStatus, &point.IsActive, &point.QualityFlags,
 		&point.MembershipRole, &point.CreatedAt, &point.UpdatedAt, &rulesJSON,
 	)
 	if err != nil {

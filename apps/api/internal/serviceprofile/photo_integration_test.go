@@ -130,12 +130,17 @@ func TestServicePointPhotoHTTPScenarios(t *testing.T) {
 	assertStatus(t, status, body, http.StatusUnauthorized)
 	assertUploadCount(0)
 
-	// Staff can upload. The client filename and MIME deliberately lie; content wins.
-	status, body = uploadPhoto(client, servicePhotoURL, staff.token, current.UpdatedAt, "script.svg", "image/svg+xml", pngData)
+	// Staff only see the card.
+	status, body = uploadPhoto(client, servicePhotoURL, staff.token, current.UpdatedAt, "photo.png", "image/png", pngData)
+	assertStatus(t, status, body, http.StatusForbidden)
+	assertUploadCount(0)
+
+	// Managers can upload. The client filename and MIME deliberately lie; content wins.
+	status, body = uploadPhoto(client, servicePhotoURL, manager.token, current.UpdatedAt, "script.svg", "image/svg+xml", pngData)
 	assertStatus(t, status, body, http.StatusOK)
 	decodeJSON(t, body, &current)
-	if current.ImageURL == nil || !strings.HasSuffix(*current.ImageURL, ".png") || current.MembershipRole != "staff" {
-		t.Fatalf("unexpected staff photo response: %s", body)
+	if current.ImageURL == nil || !strings.HasSuffix(*current.ImageURL, ".png") || current.MembershipRole != "manager" {
+		t.Fatalf("unexpected manager photo response: %s", body)
 	}
 	firstPath := assertFileExists(*current.ImageURL)
 	assertUploadCount(1)
@@ -202,7 +207,7 @@ func TestServicePointPhotoHTTPScenarios(t *testing.T) {
 	}
 	assertUploadCount(1)
 
-	status, body = uploadPhoto(client, servicePhotoURL, staff.token, staleVersion, "stale.jpg", "image/jpeg", jpegData)
+	status, body = uploadPhoto(client, servicePhotoURL, manager.token, staleVersion, "stale.jpg", "image/jpeg", jpegData)
 	assertStatus(t, status, body, http.StatusConflict)
 	assertUploadCount(1)
 	if _, err := os.Stat(secondPath); err != nil {

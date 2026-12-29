@@ -1,107 +1,125 @@
+import { ArrowRight, ServerOff } from 'lucide-react';
 import Link from 'next/link';
+import { Suspense } from 'react';
+import { PageHeader } from '@/components/page-header';
+import { RetryButton } from '@/components/retry-button';
+import { CardsSkeleton } from '@/components/skeletons';
 import { SystemStatus } from '@/components/system-status';
+import { Card, SectionHeader } from '@/components/ui/card';
+import { EmptyState } from '@/components/ui/states';
+import { loadAdminQueue } from '@/lib/admin-queue';
 import {
   CATEGORY_LABELS,
+  isPossibleDuplicate,
   listAutoServicePoints,
-  type AutoServicePointCategory,
+  type AutoServicePoint,
 } from '@/lib/auto-service-points';
+import { adminAccess } from '@/lib/auth';
 
-export default async function DashboardPage() {
-  let catalog: Awaited<ReturnType<typeof listAutoServicePoints>> | null = null;
+const linkRow = 'flex min-h-12 items-center justify-between gap-4 rounded-xl px-3 text-sm font-medium text-ink no-underline transition-colors hover:bg-canvas';
+
+/** Shown to administrators only; everyone else sees the public catalog figures. */
+async function ModerationSummary() {
+  const access = await adminAccess();
+  if (access.status !== 'admin') return null;
+  const [appeals, claims, tags] = await Promise.all([
+    loadAdminQueue('appeals', 'open', access.token, 1),
+    loadAdminQueue('claims', 'pending', access.token, 1),
+    loadAdminQueue('tag-requests', 'pending', access.token, 1),
+  ]);
+  const queues = [
+    { href: '/appeals', label: 'Обращения о владении', queue: appeals },
+    { href: '/claims', label: 'Заявки на владение', queue: claims },
+    { href: '/tag-requests', label: 'Специализации и марки', queue: tags },
+  ];
+  return (
+    <Card>
+      <SectionHeader title="Ждут решения" className="mb-3" />
+      <ul className="-mx-3">
+        {queues.map(({ href, label, queue }) => (
+          <li key={href}>
+            <Link className={linkRow} href={href} prefetch={false}>
+              {label}
+              <strong>{queue.status === 'ok' ? queue.total : 'нет данных'}</strong>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
+async function CatalogSummary() {
+  let points: AutoServicePoint[];
   try {
-    catalog = await listAutoServicePoints();
+    // Shorter than the container healthcheck, which requests this page.
+    points = await listAutoServicePoints({}, 4000);
   } catch {
-    catalog = null;
+    return (
+      <EmptyState icon={<ServerOff className="size-6" />} title="Данные каталога недоступны"
+        description="Сервер не ответил вовремя или вернул ошибку." action={<RetryButton />} />
+    );
   }
 
-  const items = catalog?.items ?? [];
-  const withPhone = items.filter((point) => point.phone).length;
-  const verified = items.filter((point) => point.verification_status === 'verified').length;
-  const claimed = items.filter((point) => point.claim_status === 'claimed').length;
-  const duplicates = items.filter((point) => point.quality_flags.includes('possible_duplicate')).length;
-  const categories = Object.entries(CATEGORY_LABELS) as [AutoServicePointCategory, string][];
+  const count = (matches: (point: AutoServicePoint) => boolean) => points.filter(matches).length;
+  const metrics = [
+    { label: 'Всего сервисов', value: points.length, href: '/services' },
+    { label: 'С телефоном', value: count((point) => Boolean(point.phone)), href: '/services?has_phone=true' },
+    { label: 'Проверено', value: count((point) => point.verification_status === 'verified'), href: '/services?verification=verified' },
+    { label: 'С владельцем', value: count((point) => point.claim_status === 'claimed'), href: '/services?claim=claimed' },
+  ];
 
   return (
-    <>
-      <div className="page-heading">
-        <div>
-          <p className="eyebrow">Обзор платформы</p>
-          <h1 className="page-title">Дашборд</h1>
-          <p className="page-lead">Активный каталог города и состояние локального API.</p>
-        </div>
-        <Link className="button button--secondary" href="/services">Открыть каталог</Link>
+    <div className="grid gap-5">
+      <ul className="grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-4">
+        {metrics.map(({ label, value, href }) => (
+          <li key={label}>
+            <Link className="block h-full rounded-2xl border border-line bg-white p-5 text-ink no-underline transition-colors hover:border-brand/30" href={href} prefetch={false}>
+              <span className="block text-sm text-muted">{label}</span>
+              <strong className="mt-2 block text-3xl font-bold tracking-[-0.03em]">{value}</strong>
+            </Link>
+          </li>
+        ))}
+      </ul>
+      <div className="grid gap-5 lg:grid-cols-2">
+        <Card>
+          <SectionHeader title="По категориям" className="mb-3" />
+          <ul className="-mx-3">
+            {Object.entries(CATEGORY_LABELS).map(([category, label]) => (
+              <li key={category}>
+                <Link className={linkRow} href={`/services?category=${category}`} prefetch={false}>
+                  {label}
+                  <strong>{count((point) => point.category === category)}</strong>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </Card>
+        <Card>
+          <SectionHeader title="Возможные дубли" description="Автоматически карточки не объединяются, каждое совпадение проверяют вручную." />
+          <p className="mt-5 text-4xl font-bold tracking-[-0.03em]">{count(isPossibleDuplicate)}</p>
+          <Link className="mt-3 inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-brand" href="/services?duplicates=only" prefetch={false}>
+            Показать карточки<ArrowRight className="size-4" aria-hidden="true" />
+          </Link>
+        </Card>
       </div>
+    </div>
+  );
+}
 
-      {catalog ? (
-        <>
-          <section className="metrics-grid" aria-label="Показатели каталога">
-            <article className="metric-card">
-              <span>Всего точек</span>
-              <strong>{catalog.total}</strong>
-              <small>активные записи каталога</small>
-            </article>
-            <article className="metric-card">
-              <span>С телефоном</span>
-              <strong>{withPhone}</strong>
-              <small>{catalog.total ? Math.round(withPhone / catalog.total * 100) : 0}% карточек</small>
-            </article>
-            <article className="metric-card">
-              <span>Подтверждено</span>
-              <strong>{verified}</strong>
-              <small>проверенные карточки</small>
-            </article>
-            <article className="metric-card">
-              <span>С владельцем</span>
-              <strong>{claimed}</strong>
-              <small>подтверждённое управление</small>
-            </article>
-          </section>
-
-          <div className="dashboard-grid">
-            <section className="panel" aria-labelledby="categories-title">
-              <div className="panel__heading">
-                <div>
-                  <p className="eyebrow">Состав каталога</p>
-                  <h2 id="categories-title" className="section-title">По категориям</h2>
-                </div>
-              </div>
-              <ul className="category-stats">
-                {categories.map(([category, label]) => {
-                  const count = items.filter((point) => point.category === category).length;
-                  return (
-                    <li key={category}>
-                      <Link href={`/services?category=${category}`}>
-                        <span>{label}</span>
-                        <strong>{count}</strong>
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ul>
-            </section>
-
-            <section className="panel" aria-labelledby="quality-title">
-              <p className="eyebrow">Качество данных</p>
-              <h2 id="quality-title" className="section-title">Требуют внимания</h2>
-              <div className="quality-number">{duplicates}</div>
-              <p className="muted">возможных дублей в стартовом наборе</p>
-              <Link className="text-link" href="/services?duplicates=only">Показать проблемные карточки</Link>
-              <p className="panel-note">Автоматического объединения нет: каждое совпадение требует ручной проверки.</p>
-            </section>
-          </div>
-        </>
-      ) : (
-        <section className="error-panel" role="alert">
-          <h2>Данные каталога недоступны</h2>
-          <p>Не удалось получить список точек из API. Состояние системы показано ниже.</p>
-          <Link className="text-link" href="/services">Открыть страницу каталога</Link>
-        </section>
-      )}
-
-      <section aria-labelledby="system-status-title" className="section">
-        <h2 id="system-status-title" className="section-title">Состояние системы</h2>
-        <SystemStatus />
-      </section>
+/** The container healthcheck expects 200 here without a session and with the API down. */
+export default function DashboardPage() {
+  return (
+    <>
+      <PageHeader title="Дашборд" />
+      <div className="grid gap-5">
+        <Suspense fallback={null}><ModerationSummary /></Suspense>
+        <Suspense fallback={<CardsSkeleton count={2} className="h-40" />}><CatalogSummary /></Suspense>
+        <Card>
+          <SectionHeader title="Состояние системы" className="mb-4" />
+          <Suspense fallback={<CardsSkeleton count={1} className="h-12" />}><SystemStatus /></Suspense>
+        </Card>
+      </div>
     </>
   );
 }

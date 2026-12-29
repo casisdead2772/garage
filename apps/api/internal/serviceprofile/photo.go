@@ -19,6 +19,7 @@ import (
 	"github.com/labstack/echo/v4"
 
 	"pasat/apps/api/internal/auth"
+	"pasat/apps/api/internal/imagemeta"
 )
 
 const (
@@ -137,6 +138,11 @@ func decodePhotoMultipart(req *http.Request) (photoUpload, error) {
 	upload.extension, err = detectPhotoFormat(upload.data)
 	if err != nil {
 		return photoUpload{}, err
+	}
+	// Photos are public: a phone photo would reveal where it was taken.
+	upload.data, err = imagemeta.Strip(upload.extension, upload.data)
+	if err != nil {
+		return photoUpload{}, echo.NewHTTPError(http.StatusBadRequest, "Photo content must be a complete JPEG, PNG or WebP image")
 	}
 	return upload, nil
 }

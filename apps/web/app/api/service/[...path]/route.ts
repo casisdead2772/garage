@@ -1,4 +1,5 @@
-import { fetchWithSession, protectedResponse } from "../../../../lib/protected-api";
+import { clientAddressHeaders } from "@/lib/client-address";
+import { fetchWithSession, protectedResponse } from "@/lib/protected-api";
 
 async function proxy(request: Request, { params }: { params: Promise<{ path: string[] }> }) {
   const { path } = await params;
@@ -8,11 +9,12 @@ async function proxy(request: Request, { params }: { params: Promise<{ path: str
   const isMultipart = contentType?.toLowerCase().startsWith("multipart/form-data") ?? false;
 
   try {
-    const { upstream, refreshed } = await fetchWithSession(`/api/v1/service/${suffix}`, {
+    const { upstream, refreshed } = await fetchWithSession(`/api/v1/service/${suffix}${new URL(request.url).search}`, {
       method: request.method,
-      headers: hasBody
-        ? { "content-type": isMultipart && contentType ? contentType : "application/json" }
-        : undefined,
+      headers: {
+        ...clientAddressHeaders(request),
+        ...(hasBody && { "content-type": isMultipart && contentType ? contentType : "application/json" }),
+      },
       body: hasBody
         ? isMultipart ? await request.arrayBuffer() : await request.text()
         : undefined,
@@ -23,4 +25,4 @@ async function proxy(request: Request, { params }: { params: Promise<{ path: str
   }
 }
 
-export { proxy as GET, proxy as POST, proxy as PUT, proxy as PATCH };
+export { proxy as GET, proxy as POST, proxy as PUT, proxy as PATCH, proxy as DELETE };

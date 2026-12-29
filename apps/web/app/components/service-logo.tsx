@@ -1,47 +1,35 @@
+"use client";
+
 import Image from "next/image";
-import { appConfig } from "../../config/app";
+import { useState } from "react";
+import { CATEGORY_ICONS } from "@/features/catalog/categories";
+import type { AutoServicePointCategory } from "@/lib/auto-service-points";
 
-function initials(name: string): string {
-  const words = name.replace(/[«»"]/g, "").split(/\s+/).filter(Boolean);
-  const significant = words.filter((word) => word.length > 3);
-  return (significant.length > 0 ? significant : words)
-    .slice(0, 2)
-    .map((word) => word[0]?.toLocaleUpperCase(appConfig.regional.locale) ?? "")
-    .join("") || "P";
-}
-
-export default function ServiceLogo({
-  name,
-  imageUrl,
-  compact = false,
-}: {
+/** Square service picture. Falls back to the category icon when there is no picture or it fails to load. */
+export default function ServiceLogo({ name, imageUrl, category }: {
   name: string;
-  imageUrl: string;
-  compact?: boolean;
+  imageUrl: string | null;
+  category: AutoServicePointCategory;
 }) {
-  const className = compact ? "service-logo service-logo--compact" : "service-logo";
-  const alt = `Логотип: ${name}`;
-
-  if (imageUrl.startsWith("/")) {
-    return (
-      <div className={className}>
-        <Image src={imageUrl} width={160} height={160} alt={alt} />
-      </div>
-    );
-  }
-
-  if (imageUrl) {
-    return (
-      <div className={className}>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={imageUrl} width={160} height={160} loading="lazy" alt={alt} />
-      </div>
-    );
-  }
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const Icon = CATEGORY_ICONS[category];
 
   return (
-    <div className={className} role="img" aria-label={alt}>
-      <span className="service-logo__fallback" aria-hidden="true">{initials(name)}</span>
+    <div className="grid size-16 shrink-0 place-items-center overflow-hidden rounded-xl bg-brand-soft text-brand sm:size-28 sm:rounded-2xl">
+      {imageUrl && imageUrl !== failedUrl ? (
+        <Image
+          className="size-full object-cover"
+          src={imageUrl}
+          width={112}
+          height={112}
+          // Pictures may come from any host, so external ones bypass the optimizer.
+          unoptimized={!imageUrl.startsWith("/")}
+          alt={`Фото: ${name}`}
+          onError={() => setFailedUrl(imageUrl)}
+        />
+      ) : (
+        <Icon className="size-7 sm:size-10" strokeWidth={1.6} aria-hidden="true" />
+      )}
     </div>
   );
 }

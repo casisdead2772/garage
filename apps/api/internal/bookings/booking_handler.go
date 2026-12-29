@@ -2,60 +2,80 @@ package bookings
 
 import (
 	"net/http"
-	"strings"
 
 	"github.com/labstack/echo/v4"
-
-	"pasat/apps/api/internal/request"
 )
 
 func (h *Handler) CreateBooking(c echo.Context) error {
 	var input createBookingInput
-	if err := request.JSON(c, &input); err != nil {
+	if err := readInput(c, &input); err != nil {
 		return err
 	}
-	if err := input.normalize(); err != nil {
-		return asHTTPError(err)
-	}
-
-	booking, err := h.service.CreateBooking(c.Request().Context(), input)
-	if err != nil {
-		return asHTTPError(err)
-	}
-	return c.JSON(http.StatusCreated, booking)
+	return respond(c, http.StatusCreated)(h.service.CreateBooking(c.Request().Context(), userID(c), input))
 }
 
-func (h *Handler) ListBookings(c echo.Context) error {
-	pointID := strings.TrimSpace(c.QueryParam("point_id"))
-	if pointID != "" && !uuidPattern.MatchString(pointID) {
-		return echo.NewHTTPError(http.StatusBadRequest, "point_id must be a UUID")
-	}
-	items, err := h.service.ListBookings(c.Request().Context(), pointID)
-	if err != nil {
-		return asHTTPError(err)
-	}
-	return c.JSON(http.StatusOK, map[string]any{"items": items})
+func (h *Handler) ListMyBookings(c echo.Context) error {
+	items, err := h.service.ListClientBookings(c.Request().Context(), userID(c))
+	return respondList(c, items, err)
 }
 
-func (h *Handler) CancelBooking(c echo.Context) error {
-	id := strings.TrimSpace(c.Param("id"))
-	if !uuidPattern.MatchString(id) {
-		return echo.NewHTTPError(http.StatusBadRequest, "id must be a UUID")
-	}
-	var input struct {
-		Reason string `json:"reason"`
-	}
-	if err := request.JSON(c, &input); err != nil {
+func (h *Handler) ListMoveSlots(c echo.Context) error {
+	target, err := readTarget(c, false)
+	if err != nil {
 		return err
 	}
-	input.Reason = strings.TrimSpace(input.Reason)
-	if input.Reason == "" || textLength(input.Reason) > 2000 {
-		return echo.NewHTTPError(http.StatusBadRequest, "reason must contain between 1 and 2000 characters")
-	}
-
-	booking, err := h.service.CancelBooking(c.Request().Context(), id, input.Reason)
+	query, err := parseSlotQuery(c)
 	if err != nil {
 		return asHTTPError(err)
 	}
-	return c.JSON(http.StatusOK, booking)
+	return respond(c, http.StatusOK)(h.service.ListMoveSlots(c.Request().Context(), target.userID, target.id, query))
+}
+
+func (h *Handler) MoveMyBooking(c echo.Context) error {
+	target, err := readTarget(c, false)
+	if err != nil {
+		return err
+	}
+	var input moveBookingInput
+	if err := readInput(c, &input); err != nil {
+		return err
+	}
+	return respond(c, http.StatusOK)(h.service.MoveClientBooking(c.Request().Context(), target.userID, target.id, input))
+}
+
+func (h *Handler) CancelMyBooking(c echo.Context) error {
+	target, err := readTarget(c, false)
+	if err != nil {
+		return err
+	}
+	var input cancelBookingInput
+	if err := readInput(c, &input); err != nil {
+		return err
+	}
+	return respond(c, http.StatusOK)(h.service.CancelClientBooking(c.Request().Context(), target.userID, target.id, input))
+}
+
+func (h *Handler) ListPointBookings(c echo.Context) error {
+	pointID, err := uuidParam(c, "point_id")
+	if err != nil {
+		return err
+	}
+	items, err := h.service.ListPointBookings(c.Request().Context(), userID(c), pointID)
+	return respondList(c, items, err)
+}
+
+func (h *Handler) CancelPointBooking(c echo.Context) error {
+	target, err := readTarget(c, true)
+	if err != nil {
+		return err
+	}
+	var input cancelBookingInput
+	if err := readInput(c, &input); err != nil {
+		return err
+	}
+	// The client is told why; their own cancellation needs no explanation.
+	if input.Reason == "" {
+		return echo.NewHTTPError(http.StatusBadRequest, "reason is required")
+	}
+	return respond(c, http.StatusOK)(h.service.CancelPointBooking(c.Request().Context(), target.userID, target.pointID, target.id, input))
 }

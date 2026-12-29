@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { appConfig } from "../../../config/app";
+import { appConfig } from "@/config/app";
 
 export async function GET(request: NextRequest) {
   const apiBase = appConfig.api.internalUrl;

@@ -83,6 +83,8 @@ func TestStructuredOpeningHoursHTTPScenarios(t *testing.T) {
 	validWeek := integrationOpeningWeek()
 	validBody := openingRulesPatch(t, current.UpdatedAt, validWeek)
 	status, body = apiRequest(client, http.MethodPatch, ownerURL, staff.token, validBody)
+	assertStatus(t, status, body, http.StatusForbidden)
+	status, body = apiRequest(client, http.MethodPatch, ownerURL, owner.token, validBody)
 	assertStatus(t, status, body, http.StatusOK)
 	decodeJSON(t, body, &current)
 	validBody = openingRulesPatch(t, current.UpdatedAt, validWeek)

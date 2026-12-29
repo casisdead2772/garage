@@ -1,4 +1,5 @@
 import type { OpeningHoursRule } from './opening-hours';
+import { apiBaseUrl } from './session';
 
 export const CATEGORY_LABELS = {
   car_repair: 'СТО',
@@ -12,6 +13,13 @@ export const PRICE_CATEGORY_LABELS = {
   economy: 'Эконом',
   medium: 'Средний',
   premium: 'Премиум',
+} as const;
+
+export const BOOKING_MODE_LABELS = {
+  none: 'Не настроена',
+  slots: 'Слоты',
+  request: 'Заявки',
+  both: 'Слоты и заявки',
 } as const;
 
 export const CLAIM_STATUS_LABELS = {
@@ -49,7 +57,7 @@ export interface AutoServicePoint {
   image_url: string;
   time_zone: string;
   price_category: '' | keyof typeof PRICE_CATEGORY_LABELS;
-  booking_mode: 'none' | 'slots' | 'request' | 'both';
+  booking_mode: keyof typeof BOOKING_MODE_LABELS;
   claim_status: ClaimStatus;
   verification_status: VerificationStatus;
   quality_flags: string[];
@@ -57,7 +65,7 @@ export interface AutoServicePoint {
   source_attribution: string;
 }
 
-export interface AutoServicePointListResponse {
+interface AutoServicePointListResponse {
   items: AutoServicePoint[];
   total: number;
   next_cursor: string | null;
@@ -70,41 +78,35 @@ export interface CatalogFilters {
   excludeDuplicates?: boolean;
 }
 
-import { appConfig } from '@/config/app';
-
-const API_TIMEOUT_MS = 5000;
-
-function apiBaseUrl(): string {
-  return appConfig.api.internalUrl.replace(/\/+$/, '');
-}
-
 export function displayName(point: AutoServicePoint): string {
   return point.name_ru || point.name;
 }
 
+export function isPossibleDuplicate(point: Pick<AutoServicePoint, 'quality_flags'>): boolean {
+  return point.quality_flags.includes('possible_duplicate');
+}
+
+/** Follows next_cursor to the end. The timeout covers all pages together. */
 export async function listAutoServicePoints(
   filters: CatalogFilters = {},
-): Promise<AutoServicePointListResponse> {
+  timeoutMs = 8000,
+): Promise<AutoServicePoint[]> {
   const params = new URLSearchParams({ limit: '1000' });
   if (filters.query) params.set('q', filters.query);
   if (filters.category) params.set('category', filters.category);
   if (filters.hasPhone) params.set('has_phone', 'true');
   if (filters.excludeDuplicates) params.set('exclude_duplicates', 'true');
 
-  const response = await fetch(`${apiBaseUrl()}/api/v1/auto-service-points?${params}`, {
-    cache: 'no-store',
-    signal: AbortSignal.timeout(API_TIMEOUT_MS),
-  });
-  if (!response.ok) throw new Error('Catalog request failed');
-  return (await response.json()) as AutoServicePointListResponse;
-}
-
-export async function getAutoServicePoint(id: string): Promise<AutoServicePoint | null> {
-  const response = await fetch(`${apiBaseUrl()}/api/v1/auto-service-points/${encodeURIComponent(id)}`, {
-    cache: 'no-store',
-    signal: AbortSignal.timeout(API_TIMEOUT_MS),
-  });
-  if (response.status === 404) return null;
-  if (!response.ok) throw new Error('Auto service point request failed');
-  return (await response.json()) as AutoServicePoint;
+  const signal = AbortSignal.timeout(timeoutMs);
+  const items: AutoServicePoint[] = [];
+  let cursor: string | null = null;
+  do {
+    if (cursor) params.set('cursor', cursor);
+    const response = await fetch(`${apiBaseUrl()}/api/v1/auto-service-points?${params}`, { cache: 'no-store', signal });
+    if (!response.ok) throw new Error('Catalog request failed');
+    const page = (await response.json()) as AutoServicePointListResponse;
+    items.push(...page.items);
+    cursor = page.next_cursor;
+  } while (cursor);
+  return items;
 }

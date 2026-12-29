@@ -1,34 +1,36 @@
 "use client";
 
+import { LogOut } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import UiIcon from "./ui-icon";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
 
-export default function LogoutButton() {
+export default function LogoutButton({ block = false }: { block?: boolean }) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const [loading, setLoading] = useState(false);
 
   async function logout() {
     setLoading(true);
     try {
-      await fetch("/api/auth/logout", { method: "POST" });
+      const response = await fetch("/api/auth/logout", { method: "POST" });
+      if (!response.ok) throw new Error("logout failed");
+      queryClient.clear();
       router.replace("/");
       router.refresh();
+    } catch {
+      toast.error("Не удалось выйти. Попробуйте ещё раз");
     } finally {
       setLoading(false);
     }
   }
 
   return (
-    <button
-      className="ml-1 inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl border border-line bg-white px-4 py-2 text-sm font-bold text-ink transition hover:border-brand/30 hover:bg-brand-soft hover:text-brand-dark focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:bg-canvas disabled:text-muted"
-      type="button"
-      onClick={logout}
-      disabled={loading}
-      aria-busy={loading}
-    >
-      <UiIcon name="logout" size={17} />
-      {loading ? "Выход…" : "Выйти"}
-    </button>
+    <Button variant="secondary" size={block ? "md" : "sm"} block={block} onClick={logout} loading={loading}>
+      {!loading && <LogOut className="size-4" aria-hidden="true" />}
+      Выйти
+    </Button>
   );
 }

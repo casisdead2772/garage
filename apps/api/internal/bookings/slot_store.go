@@ -3,7 +3,6 @@ package bookings
 import (
 	"context"
 	"fmt"
-	"time"
 
 	"pasat/apps/api/internal/serviceoffers"
 )
@@ -45,39 +44,11 @@ func listBookingServices(ctx context.Context, db dbQuerier, pointID string) ([]S
 	return items, nil
 }
 
-func listAvailableSlots(ctx context.Context, db dbQuerier, pointID string, from time.Time, to any, limit int) ([]Slot, error) {
-	rows, err := db.Query(ctx, `
-		SELECT s.id::text, s.booking_resource_id::text, r.name, s.starts_at, s.ends_at
-		FROM slots s
-		JOIN booking_resources r ON r.id = s.booking_resource_id AND r.is_active
-		JOIN auto_service_points p ON p.id = r.auto_service_point_id
-			AND p.is_active AND p.booking_mode IN ('slots', 'both')
-		WHERE r.auto_service_point_id = $1::uuid
-			AND NOT s.is_blocked
-			AND s.starts_at >= GREATEST($2::timestamptz, now())
-			AND ($3::timestamptz IS NULL OR s.starts_at < $3::timestamptz)
-			AND NOT EXISTS (
-				SELECT 1 FROM booking_resource_intervals occupied
-				WHERE occupied.booking_resource_id = s.booking_resource_id
-					AND occupied.time_range && s.time_range
-			)
-		ORDER BY s.starts_at, s.id
-		LIMIT $4
-	`, pointID, from, to, limit)
-	if err != nil {
-		return nil, fmt.Errorf("list available booking slots: %w", err)
-	}
-	defer rows.Close()
-	items := make([]Slot, 0)
-	for rows.Next() {
-		var item Slot
-		if err := rows.Scan(&item.ID, &item.BookingResourceID, &item.ResourceName, &item.StartsAt, &item.EndsAt); err != nil {
-			return nil, fmt.Errorf("scan available booking slot: %w", err)
-		}
-		items = append(items, item)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate available booking slots: %w", err)
-	}
-	return items, nil
+func loadServiceDuration(ctx context.Context, db dbQuerier, pointID, serviceID string) (int, error) {
+	var minutes int
+	err := db.QueryRow(ctx, `
+		SELECT duration_minutes FROM services
+		WHERE id = $1::uuid AND auto_service_point_id = $2::uuid AND is_active
+	`, serviceID, pointID).Scan(&minutes)
+	return minutes, err
 }

@@ -1,173 +1,120 @@
+import { Plus, SearchX, ServerOff } from 'lucide-react';
 import type { Metadata } from 'next';
+import Form from 'next/form';
 import Link from 'next/link';
-import { ClaimStatusLabel, VerificationStatusLabel } from '@/components/status-labels';
+import { Suspense } from 'react';
+import { PageHeader } from '@/components/page-header';
+import { RetryButton } from '@/components/retry-button';
+import { ServiceList } from '@/components/service-list';
+import { CardsSkeleton } from '@/components/skeletons';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { Field, Input } from '@/components/ui/field';
+import { Select } from '@/components/ui/select';
+import { EmptyState } from '@/components/ui/states';
 import {
   CATEGORY_LABELS,
   CLAIM_STATUS_LABELS,
   VERIFICATION_STATUS_LABELS,
-  displayName,
   listAutoServicePoints,
-  type AutoServicePointCategory,
-  type ClaimStatus,
-  type VerificationStatus,
+  type AutoServicePoint,
 } from '@/lib/auto-service-points';
+import {
+  matchesLocalFilters,
+  parseServiceFilters,
+  servicesHref,
+  type SearchParams,
+  type ServiceFilters,
+} from '@/lib/service-filters';
 
 export const metadata: Metadata = {
   title: 'Сервисы',
 };
 
-function one(value: string | string[] | undefined): string {
-  return Array.isArray(value) ? value[0] ?? '' : value ?? '';
+const DUPLICATE_LABELS = { only: 'Только возможные дубли', hide: 'Без возможных дублей' };
+
+function FilterSelect({ label, name, value, all, options }: {
+  label: string;
+  name: keyof ServiceFilters;
+  value: string;
+  all: string;
+  options: Record<string, string>;
+}) {
+  return (
+    <Field label={label}>
+      <Select name={name} defaultValue={value}
+        options={[{ value: '', label: all }, ...Object.entries(options).map(([option, text]) => ({ value: option, label: text }))]} />
+    </Field>
+  );
 }
 
-export default async function ServicesPage({ searchParams }: PageProps<'/services'>) {
-  const params = await searchParams;
-  const query = one(params.q).trim();
-  const rawCategory = one(params.category);
-  const category = Object.hasOwn(CATEGORY_LABELS, rawCategory)
-    ? rawCategory as AutoServicePointCategory
-    : '';
-  const rawClaim = one(params.claim);
-  const claim = Object.hasOwn(CLAIM_STATUS_LABELS, rawClaim) ? rawClaim as ClaimStatus : '';
-  const rawVerification = one(params.verification);
-  const verification = Object.hasOwn(VERIFICATION_STATUS_LABELS, rawVerification)
-    ? rawVerification as VerificationStatus
-    : '';
-  const duplicates = one(params.duplicates);
-  const hasPhone = one(params.has_phone) === 'true';
-
-  let result: Awaited<ReturnType<typeof listAutoServicePoints>> | null = null;
+async function Results({ filters, page }: { filters: ServiceFilters; page: number }) {
+  let items: AutoServicePoint[];
   try {
-    result = await listAutoServicePoints({
-      query,
-      category,
-      hasPhone,
-      excludeDuplicates: duplicates === 'hide',
+    items = await listAutoServicePoints({
+      query: filters.q,
+      category: filters.category,
+      hasPhone: filters.has_phone === 'true',
+      excludeDuplicates: filters.duplicates === 'hide',
     });
   } catch {
-    result = null;
+    return (
+      <EmptyState icon={<ServerOff className="size-6" />} title="Не удалось загрузить сервисы"
+        description="Сервер не ответил или вернул ошибку." action={<RetryButton />} />
+    );
   }
+  const found = items.filter((point) => matchesLocalFilters(point, filters));
+  if (found.length === 0) {
+    return (
+      <EmptyState icon={<SearchX className="size-6" />} title="Ничего не найдено" description="Измените запрос или сбросьте фильтры."
+        action={<Button asChild variant="secondary"><Link href="/services" prefetch={false}>Сбросить фильтры</Link></Button>} />
+    );
+  }
+  return <ServiceList points={found} filters={filters} page={page} />;
+}
 
-  const items = (result?.items ?? []).filter((point) => {
-    if (claim && point.claim_status !== claim) return false;
-    if (verification && point.verification_status !== verification) return false;
-    if (duplicates === 'only' && !point.quality_flags.includes('possible_duplicate')) return false;
-    return true;
-  });
+export default async function ServicesPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  const { filters, page } = parseServiceFilters(await searchParams);
+  const filterKey = servicesHref(filters);
 
   return (
     <>
-      <div className="page-heading">
-        <div>
-          <p className="eyebrow">Каталог</p>
-          <h1 className="page-title">Точки обслуживания</h1>
-          <p className="page-lead">Поиск по активным карточкам и просмотр статусов подтверждения.</p>
-        </div>
-        <Link className="button" href="/services/new">Создать карточку</Link>
-      </div>
+      <PageHeader
+        title="Сервисы"
+        action={(
+          <div className="flex flex-wrap gap-3">
+            <Button asChild variant="secondary"><Link href="/services/hidden" prefetch={false}>Скрытые</Link></Button>
+            <Button asChild><Link href="/services/new" prefetch={false}><Plus className="size-4" aria-hidden="true" />Создать карточку</Link></Button>
+          </div>
+        )}
+      />
 
-      <form className="filter-panel" action="/services" method="get">
-        <label className="field field--search">
-          <span>Поиск</span>
-          <input type="search" name="q" defaultValue={query} placeholder="Название, адрес или телефон" />
-        </label>
-        <label className="field">
-          <span>Категория</span>
-          <select name="category" defaultValue={category}>
-            <option value="">Все категории</option>
-            {Object.entries(CATEGORY_LABELS).map(([value, label]) => (
-              <option key={value} value={value}>{label}</option>
-            ))}
-          </select>
-        </label>
-        <label className="field">
-          <span>Владелец</span>
-          <select name="claim" defaultValue={claim}>
-            <option value="">Любой статус</option>
-            {Object.entries(CLAIM_STATUS_LABELS).map(([value, label]) => (
-              <option key={value} value={value}>{label}</option>
-            ))}
-          </select>
-        </label>
-        <label className="field">
-          <span>Проверка</span>
-          <select name="verification" defaultValue={verification}>
-            <option value="">Любой статус</option>
-            {Object.entries(VERIFICATION_STATUS_LABELS).map(([value, label]) => (
-              <option key={value} value={value}>{label}</option>
-            ))}
-          </select>
-        </label>
-        <label className="field">
-          <span>Дубли</span>
-          <select name="duplicates" defaultValue={duplicates}>
-            <option value="">Все записи</option>
-            <option value="only">Только возможные дубли</option>
-            <option value="hide">Скрыть возможные дубли</option>
-          </select>
-        </label>
-        <label className="checkbox-field">
-          <input type="checkbox" name="has_phone" value="true" defaultChecked={hasPhone} />
-          Только с телефоном
-        </label>
-        <div className="filter-actions">
-          <button className="button" type="submit">Применить</button>
-          <Link className="button button--secondary" href="/services">Сбросить</Link>
-        </div>
-      </form>
+      <Card className="mb-6">
+        {/* The key resets uncontrolled fields when the filters change through a link. */}
+        <Form key={filterKey} action="/services" prefetch={false} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <Field label="Поиск" className="sm:col-span-2 lg:col-span-4">
+            <Input type="search" name="q" defaultValue={filters.q} maxLength={200} placeholder="Название, адрес или телефон" />
+          </Field>
+          <FilterSelect label="Категория" name="category" value={filters.category} all="Все категории" options={CATEGORY_LABELS} />
+          <FilterSelect label="Владелец" name="claim" value={filters.claim} all="Любой статус" options={CLAIM_STATUS_LABELS} />
+          <FilterSelect label="Проверка" name="verification" value={filters.verification} all="Любой статус" options={VERIFICATION_STATUS_LABELS} />
+          <FilterSelect label="Дубли" name="duplicates" value={filters.duplicates} all="Все карточки" options={DUPLICATE_LABELS} />
+          <div className="flex flex-wrap items-center justify-between gap-3 sm:col-span-2 lg:col-span-4">
+            <label className="inline-flex min-h-11 items-center gap-3 text-sm font-medium">
+              <input type="checkbox" name="has_phone" value="true" defaultChecked={filters.has_phone === 'true'} />
+              Только с телефоном
+            </label>
+            <div className="flex flex-wrap gap-3">
+              <Button asChild variant="ghost"><Link href="/services" prefetch={false}>Сбросить</Link></Button>
+              <Button type="submit">Показать</Button>
+            </div>
+          </div>
+        </Form>
+      </Card>
 
-      <div className="results-summary" aria-live="polite">
-        <strong>{result ? `Показано: ${items.length}` : 'Нет данных'}</strong>
-        {result && result.total !== items.length && <span>после локальных фильтров из {result.total}</span>}
-      </div>
-
-      {!result ? (
-        <section className="error-panel" role="alert">
-          <h2>Не удалось загрузить сервисы</h2>
-          <p>Проверьте доступность API и повторите запрос.</p>
-        </section>
-      ) : items.length === 0 ? (
-        <section className="empty-state">
-          <h2>Ничего не найдено</h2>
-          <p>Измените условия поиска или сбросьте фильтры.</p>
-        </section>
-      ) : (
-        <div className="table-wrap">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Сервис</th>
-                <th>Категория</th>
-                <th>Контакты</th>
-                <th>Владелец</th>
-                <th>Проверка</th>
-                <th><span className="visually-hidden">Действие</span></th>
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((point) => (
-                <tr key={point.id}>
-                  <td>
-                    <Link className="service-name" href={`/services/${point.id}`}>{displayName(point)}</Link>
-                    <span className="table-secondary">{point.address || 'Адрес не указан'}</span>
-                    {point.quality_flags.includes('possible_duplicate') && (
-                      <span className="quality-label">Возможный дубль</span>
-                    )}
-                  </td>
-                  <td>{CATEGORY_LABELS[point.category]}</td>
-                  <td>
-                    {point.phone || '—'}
-                    <span className="table-secondary">{point.website ? 'Есть сайт' : 'Сайт не указан'}</span>
-                  </td>
-                  <td><ClaimStatusLabel status={point.claim_status} /></td>
-                  <td><VerificationStatusLabel status={point.verification_status} /></td>
-                  <td><Link className="row-link" href={`/services/${point.id}`} aria-label={`Открыть ${displayName(point)}`}>→</Link></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      <Suspense key={servicesHref(filters, page)} fallback={<CardsSkeleton count={5} className="h-24" />}>
+        <Results filters={filters} page={page} />
+      </Suspense>
     </>
   );
 }

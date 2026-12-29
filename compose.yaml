@@ -47,9 +47,14 @@ services:
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL must be set in .env}
       AUTH_TOKEN_SECRET: ${AUTH_TOKEN_SECRET:?AUTH_TOKEN_SECRET must be set in .env}
       OTP_TEST_CODE: ${OTP_TEST_CODE:-123456}
+      PROXY_SHARED_SECRET: ${PROXY_SHARED_SECRET:-garage-local-development-proxy-secret-change-before-production}
+      SMS_GATEWAY_URL: ${SMS_GATEWAY_URL:-}
+      SMS_GATEWAY_TOKEN: ${SMS_GATEWAY_TOKEN:-}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
     volumes:
       - ./apps/api/config.yaml:/etc/garage/config.yaml:ro
       - ./apps/api/uploads:/data/uploads
+      - ./apps/api/private:/data/private
     ports:
       - "${API_PORT:-18080}:8080"
     healthcheck:
@@ -70,6 +75,7 @@ services:
         condition: service_healthy
     environment:
       AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false}
+      PROXY_SHARED_SECRET: ${PROXY_SHARED_SECRET:-garage-local-development-proxy-secret-change-before-production}
       PORT: 3000
     ports:
       - "${WEB_PORT:-3000}:3000"
@@ -89,6 +95,7 @@ services:
         condition: service_healthy
     environment:
       AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false}
+      PROXY_SHARED_SECRET: ${PROXY_SHARED_SECRET:-garage-local-development-proxy-secret-change-before-production}
       PORT: 3000
     ports:
       - "${ADMIN_PORT:-3001}:3000"

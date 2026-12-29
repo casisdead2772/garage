@@ -34,11 +34,6 @@ export default function ServiceFavoriteButton({
         className="relative"
         onToggle={toggleFavorite}
       />
-      {isLoading && (
-        <span className="text-xs leading-4 text-muted" role="status">
-          Загружаем избранное…
-        </span>
-      )}
       {loadFailed && (
         <div className="max-w-56 text-xs leading-5 text-brand-dark" role="alert">
           <p>Не удалось загрузить избранное.</p>

@@ -5,7 +5,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -13,6 +13,7 @@ import (
 	"github.com/labstack/echo/v4"
 
 	"pasat/apps/api/internal/openinghours"
+	"pasat/apps/api/internal/phonenumber"
 )
 
 const (
@@ -22,9 +23,6 @@ const (
 	maxEvidenceURLLength  = 2048
 	maxCommentLength      = 2000
 )
-
-var normalizedPhonePattern = regexp.MustCompile(`^\+[1-9][0-9]{7,14}$`)
-var phoneFormatting = strings.NewReplacer(" ", "", "-", "", "(", "", ")", "", ".", "")
 
 func (input *updatePointInput) normalize() error {
 	if !input.Phone.Set && !input.Website.Set && !input.OpeningHours.Set && !input.OpeningHoursRules.Set && !input.Description.Set {
@@ -36,8 +34,15 @@ func (input *updatePointInput) normalize() error {
 func (input *adminUpdatePointInput) normalize() error {
 	if !input.Name.Set && !input.NameRU.Set && !input.Category.Set && !input.Brand.Set &&
 		!input.Phone.Set && !input.Website.Set && !input.OpeningHours.Set && !input.OpeningHoursRules.Set &&
-		!input.Description.Set && !input.PriceCategory.Set {
+		!input.Description.Set && !input.PriceCategory.Set && !input.adminLocationPatch.set() && input.IsActive == nil &&
+		!input.TimeZone.Set && !input.BookingMode.Set && !input.VerificationStatus.Set && !input.OperatorName.Set {
 		return echo.NewHTTPError(http.StatusBadRequest, "At least one editable profile field is required")
+	}
+	if err := input.adminLocationPatch.normalize(); err != nil {
+		return err
+	}
+	if err := input.normalizeSettings(); err != nil {
+		return err
 	}
 	if input.Name.Set {
 		if input.Name.Value == nil {
@@ -78,6 +83,80 @@ func (input *adminUpdatePointInput) normalize() error {
 	return normalizeProfileFields(&input.Phone, &input.Website, &input.OpeningHours, &input.Description)
 }
 
+func (input *adminUpdatePointInput) normalizeSettings() error {
+	if input.TimeZone.Set {
+		value := normalizeOptionalText(input.TimeZone.Value)
+		if value == nil || !validTimeZone(*value) {
+			return echo.NewHTTPError(http.StatusBadRequest, "Time zone must be a valid IANA name")
+		}
+		input.TimeZone.Value = value
+	}
+	if input.BookingMode.Set && !oneOf(input.BookingMode.Value, "none", "slots", "request", "both") {
+		return echo.NewHTTPError(http.StatusBadRequest, "Booking mode must be none, slots, request or both")
+	}
+	if input.VerificationStatus.Set && !oneOf(input.VerificationStatus.Value, "unverified", "verified", "rejected") {
+		return echo.NewHTTPError(http.StatusBadRequest, "Verification status must be unverified, verified or rejected")
+	}
+	if input.OperatorName.Set {
+		value, err := normalizeText(input.OperatorName.Value, 300)
+		if err != nil {
+			return echo.NewHTTPError(http.StatusBadRequest, "Operator name is too long")
+		}
+		input.OperatorName.Value = value
+	}
+	return nil
+}
+
+func oneOf(value *string, allowed ...string) bool {
+	return value != nil && slices.Contains(allowed, *value)
+}
+
+func (input adminLocationPatch) set() bool {
+	return input.Address.Set || input.City.Set || input.Street.Set || input.HouseNumber.Set || input.Postcode.Set || input.Latitude != nil || input.Longitude != nil
+}
+
+func (input *adminLocationPatch) normalize() error {
+	for _, field := range []struct {
+		name     string
+		value    *nullableString
+		max      int
+		required bool
+	}{
+		{"Address", &input.Address, 500, true}, {"City", &input.City, 100, true},
+		{"Street", &input.Street, 300, false}, {"House number", &input.HouseNumber, 50, false},
+		{"Postcode", &input.Postcode, 20, false},
+	} {
+		if !field.value.Set {
+			continue
+		}
+		value, err := normalizeText(field.value.Value, field.max)
+		if err != nil {
+			return echo.NewHTTPError(http.StatusBadRequest, field.name+" is too long")
+		}
+		if value == nil && field.required {
+			return echo.NewHTTPError(http.StatusBadRequest, field.name+" must not be empty")
+		}
+		field.value.Value = value
+	}
+	if (input.Latitude == nil) != (input.Longitude == nil) {
+		return echo.NewHTTPError(http.StatusBadRequest, "Latitude and longitude must be sent together")
+	}
+	if input.Latitude != nil {
+		return validateCoordinates(input.Latitude, input.Longitude)
+	}
+	return nil
+}
+
+func validateCoordinates(latitude, longitude *float64) error {
+	if latitude == nil || *latitude < -90 || *latitude > 90 {
+		return echo.NewHTTPError(http.StatusBadRequest, "Latitude must be between -90 and 90")
+	}
+	if longitude == nil || *longitude < -180 || *longitude > 180 {
+		return echo.NewHTTPError(http.StatusBadRequest, "Longitude must be between -180 and 180")
+	}
+	return nil
+}
+
 func resolveOpeningHoursPatch(legacy nullableString, rulesInput openingHoursRulesInput) (resolvedOpeningHours, error) {
 	if legacy.Set && rulesInput.Set {
 		return resolvedOpeningHours{}, echo.NewHTTPError(http.StatusBadRequest, "opening_hours and opening_hours_rules are mutually exclusive")
@@ -112,7 +191,7 @@ func parseExpectedUpdatedAt(raw string) (time.Time, error) {
 
 func normalizeProfileFields(phone, website, openingHours, description *nullableString) error {
 	if phone.Set {
-		value, err := normalizeNullable(phone.Value, normalizePhone)
+		value, err := normalizeNullable(phone.Value, phonenumber.Normalize)
 		if err != nil {
 			return echo.NewHTTPError(http.StatusBadRequest, "Phone must use international E.164 format")
 		}
@@ -189,18 +268,14 @@ func normalizeText(raw *string, maxLength int) (*string, error) {
 	return &value, nil
 }
 
-func normalizePhone(raw string) (string, error) {
-	if len([]rune(raw)) > 64 {
-		return "", fmt.Errorf("phone is too long")
+// validTimeZone checks the name against the IANA database. An empty name and
+// "Local" are valid for Go, but would silently mean the zone of the server.
+func validTimeZone(name string) bool {
+	if name == "" || name == "Local" {
+		return false
 	}
-	value := phoneFormatting.Replace(strings.TrimSpace(raw))
-	if strings.HasPrefix(value, "00") {
-		value = "+" + value[2:]
-	}
-	if !normalizedPhonePattern.MatchString(value) {
-		return "", fmt.Errorf("phone is not E.164")
-	}
-	return value, nil
+	_, err := time.LoadLocation(name)
+	return err == nil
 }
 
 func normalizeHTTPURL(raw string, maxLength int) (string, error) {

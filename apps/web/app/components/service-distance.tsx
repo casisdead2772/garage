@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { formatDistance } from "../../lib/auto-service-points";
+import { formatDistance } from "@/lib/auto-service-points";
 
 type DistanceStatus = "idle" | "loading" | "ready" | "error";
 

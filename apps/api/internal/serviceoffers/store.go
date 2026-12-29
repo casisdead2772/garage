@@ -9,6 +9,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/labstack/echo/v4"
+
+	"pasat/apps/api/internal/searchindex"
 )
 
 const offerSelection = `
@@ -39,10 +41,7 @@ func NewStore() *Store {
 	return &Store{}
 }
 
-func (s *Store) ListOffers(ctx context.Context, db querier, userID, pointID string) ([]Offer, error) {
-	if err := requireMembership(ctx, db, userID, pointID); err != nil {
-		return nil, err
-	}
+func (s *Store) ListOffers(ctx context.Context, db querier, pointID string) ([]Offer, error) {
 	rows, err := db.Query(ctx, offerSelection+`
 		WHERE s.auto_service_point_id = $1::uuid
 		ORDER BY lower(s.name), s.name, s.id
@@ -66,17 +65,35 @@ func (s *Store) ListOffers(ctx context.Context, db querier, userID, pointID stri
 	return items, nil
 }
 
+// LockManagedPoint locks the point for a change of its price list. Staff see
+// the list, but only the owner and managers change it.
 func (s *Store) LockManagedPoint(ctx context.Context, tx pgx.Tx, userID, pointID string) error {
-	return checkMembership(ctx, tx, userID, pointID, true)
+	role, err := memberRole(ctx, tx, userID, pointID, true)
+	if err != nil {
+		return err
+	}
+	if role != "owner" && role != "manager" {
+		return echo.NewHTTPError(http.StatusForbidden, "Only the owner and managers can edit services and prices")
+	}
+	return nil
 }
 
-func requireMembership(ctx context.Context, db querier, userID, pointID string) error {
-	return checkMembership(ctx, db, userID, pointID, false)
+// LockPoint is used by administrators, who need no membership.
+func (s *Store) LockPoint(ctx context.Context, tx pgx.Tx, pointID string) error {
+	var id string
+	err := tx.QueryRow(ctx, `SELECT id::text FROM auto_service_points WHERE id = $1::uuid FOR UPDATE`, pointID).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return echo.NewHTTPError(http.StatusNotFound, "Auto service point not found")
+	}
+	if err != nil {
+		return fmt.Errorf("lock service offer point: %w", err)
+	}
+	return nil
 }
 
-func checkMembership(ctx context.Context, db querier, userID, pointID string, lock bool) error {
+func memberRole(ctx context.Context, db querier, userID, pointID string, lock bool) (string, error) {
 	query := `
-		SELECT p.id::text
+		SELECT m.role
 		FROM auto_service_points p
 		JOIN auto_service_point_memberships m ON m.auto_service_point_id = p.id
 		WHERE p.id = $1::uuid AND m.user_id = $2::uuid AND m.status = 'active'
@@ -85,15 +102,15 @@ func checkMembership(ctx context.Context, db querier, userID, pointID string, lo
 	if lock {
 		query += ` FOR UPDATE OF p`
 	}
-	var lockedID string
-	err := db.QueryRow(ctx, query, pointID, userID).Scan(&lockedID)
+	var role string
+	err := db.QueryRow(ctx, query, pointID, userID).Scan(&role)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return echo.NewHTTPError(http.StatusNotFound, "Auto service point not found")
+		return "", echo.NewHTTPError(http.StatusNotFound, "Auto service point not found")
 	}
 	if err != nil {
-		return fmt.Errorf("check service offer membership: %w", err)
+		return "", fmt.Errorf("check service offer membership: %w", err)
 	}
-	return nil
+	return role, nil
 }
 
 func (s *Store) LockActiveWork(ctx context.Context, tx pgx.Tx, workID string) error {
@@ -135,6 +152,9 @@ func (s *Store) CreateOffer(
 	).Scan(&offerID)
 	if err != nil {
 		return Offer{}, translateWriteError("create service offer", err)
+	}
+	if err := searchindex.Offers(ctx, tx, offerID); err != nil {
+		return Offer{}, err
 	}
 	return loadOffer(ctx, tx, offerID)
 }
@@ -188,6 +208,9 @@ func (s *Store) ReplaceOffer(
 	).Scan(&updatedID)
 	if err != nil {
 		return Offer{}, translateWriteError("replace service offer", err)
+	}
+	if err := searchindex.Offers(ctx, tx, updatedID); err != nil {
+		return Offer{}, err
 	}
 	return loadOffer(ctx, tx, updatedID)
 }

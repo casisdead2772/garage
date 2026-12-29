@@ -278,9 +278,7 @@ func TestServiceProfileHTTPScenarios(t *testing.T) {
 		assertStatus(t, status, body, http.StatusBadRequest)
 	}
 	status, body = apiRequest(client, http.MethodPatch, server.URL+"/api/v1/service/points/"+pointID, staff.token, pointPatch(updated.UpdatedAt, `"description":"Updated by staff"`))
-	assertStatus(t, status, body, http.StatusOK)
-	decodeJSON(t, body, &updated)
-	assertNullableString(t, "staff description", updated.Description, "Updated by staff")
+	assertStatus(t, status, body, http.StatusForbidden)
 	status, body = apiRequest(client, http.MethodPatch, server.URL+"/api/v1/service/points/"+pointID, outsider.token, pointPatch(updated.UpdatedAt, `"description":"forbidden"`))
 	assertStatus(t, status, body, http.StatusNotFound)
 
@@ -309,7 +307,7 @@ func TestServiceProfileHTTPScenarios(t *testing.T) {
 		pointPatch(updated.UpdatedAt, `"phone":"291112233"`),
 		pointPatch(updated.UpdatedAt, `"website":"ftp://example.com"`),
 		[]byte(fmt.Sprintf(`{"updated_at":%q,"name":"Changed","claim_status":"claimed"}`, updated.UpdatedAt.Format(time.RFC3339Nano))),
-		[]byte(fmt.Sprintf(`{"updated_at":%q,"booking_mode":"slots"}`, updated.UpdatedAt.Format(time.RFC3339Nano))),
+		[]byte(fmt.Sprintf(`{"updated_at":%q,"booking_mode":"always"}`, updated.UpdatedAt.Format(time.RFC3339Nano))),
 		[]byte(fmt.Sprintf(`{"updated_at":%q,"name":"first"}{"name":"second"}`, updated.UpdatedAt.Format(time.RFC3339Nano))),
 		[]byte(`{"name":"missing version"}`),
 	} {
@@ -401,10 +399,7 @@ func TestServiceProfileHTTPScenarios(t *testing.T) {
 		t.Fatalf("pending retry changed the original request:\nfirst: %s\nretry: %s", pendingBody, body)
 	}
 	status, body = apiRequest(client, http.MethodPost, server.URL+"/api/v1/service/points/"+pointID+"/tags", staff.token, repeat)
-	assertStatus(t, status, body, http.StatusOK)
-	if !bytes.Equal(pendingBody, body) {
-		t.Fatalf("staff pending retry changed the original request:\nfirst: %s\nretry: %s", pendingBody, body)
-	}
+	assertStatus(t, status, body, http.StatusForbidden)
 	status, body = apiRequest(client, http.MethodPost, server.URL+"/api/v1/service/points/"+pointID+"/tags", outsider.token, repeat)
 	assertStatus(t, status, body, http.StatusNotFound)
 	for _, tagID := range []string{inactiveTag, featureTag} {
