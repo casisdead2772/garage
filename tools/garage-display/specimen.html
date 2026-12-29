@@ -1,0 +1,44 @@
+<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Garage Display: проба шрифта</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;600;700&display=swap">
+<style>
+@font-face{font-family:"Garage Display";src:url(GarageDisplay-Bold.woff2) format("woff2");font-weight:700}
+:root{color-scheme:light dark;--bg:light-dark(#fff,#10192a);--ink:light-dark(#151b26,#eef3fa);--mut:light-dark(#556070,#a9b6c9);--line:light-dark(#c3ccd8,#33425c);--sky:light-dark(#d9e7f5,#1a2a45)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Onest,system-ui,sans-serif;overflow-x:clip}
+.g,h1,h2,#try{font-family:"Garage Display",sans-serif;font-weight:700}
+.in{max-width:1240px;margin:auto;padding:0 max(16px,3vw)}
+header{background:#1c52b0;color:#fff;padding:28px 0 36px}
+h1{font-size:clamp(58px,17.5vw,232px);line-height:1;margin:0 0 10px -.03em;white-space:nowrap}
+header p{max-width:56ch;margin:0 0 24px;font-size:17px}
+#dash{display:block;width:100%;height:auto;font-family:"Garage Display"}
+section{padding:52px 0}h2{font-size:clamp(28px,4.4vw,46px);line-height:1.1;margin:0 0 22px;text-wrap:balance}
+.sky{background:var(--sky)}
+#try{width:100%;border:0;border-bottom:3px solid #1c52b0;background:none;color:inherit;line-height:1.2;padding:8px 0;resize:none;overflow:hidden;display:block;field-sizing:content;min-height:2.6em}
+#try:focus-visible,input:focus-visible,button:focus-visible{outline:3px solid #c8202f;outline-offset:3px}
+.ctl{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:14px}
+button{min-height:44px;padding:0 16px;border:1.5px solid var(--line);border-radius:8px;background:var(--bg);color:inherit;font:600 16px Onest,sans-serif;cursor:pointer}
+input[type=range]{accent-color:#1c52b0;height:44px;width:200px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:32px 48px}
+.two h3{margin:0 0 12px;font-size:16px;font-weight:600;color:var(--mut)}
+.two p{margin:0 0 10px;font-size:clamp(25px,3vw,36px);line-height:1.15;font-weight:700}.two .n{font-size:clamp(46px,6vw,76px)}
+.set{font-size:clamp(28px,4.6vw,56px);line-height:1.35;margin:0 0 18px;overflow-wrap:anywhere;letter-spacing:.06em}
+</style></head><body>
+<header><div class="in"><h1>Гараж 89</h1><p>Проба собственного шрифта: скруглённо-квадратные буквы в духе приборных панелей конца 80-х. Для логотипа, заголовков и крупных цифр.</p>
+<svg id="dash" viewBox="0 0 1180 400" role="img" aria-label="Приборная панель, набранная пробным шрифтом"></svg></div></header>
+<section><div class="in"><h2>Попробуйте свой текст</h2><div class="ctl"><button data-t="Запись на сегодня, 14:30">Запись</button><button data-t="Замена масла от 250 zł">Цена</button><button data-t="Wymiana opon, Łódź">Polski</button><label for="size">Размер</label><input id="size" type="range" min="18" max="140" value="72"></div><textarea id="try" aria-label="Текст для пробы" spellcheck="false">Запись на сегодня, 14:30</textarea></div></section>
+<section class="sky"><div class="in"><h2>Рядом с нынешним Onest</h2><div class="two" id="cmp"></div></div></section>
+<section><div class="in"><h2>Все знаки</h2><p class="g set">АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ<br>абвгдеёжзийклмнопрстуфхцчшщъыьэюя</p><p class="g set">ABCDEFGHIJKLMNOPQRSTUVWXYZ<br>abcdefghijklmnopqrstuvwxyz</p><p class="g set">ĄĆĘŁŃÓŚŹŻ ąćęłńóśźż ЎІЄ ўіє</p><p class="g set">0123456789 €%№ «»()!?.,:;+−–—/</p></div></section>
+<script>{
+const $=i=>document.getElementById(i);
+// Instrument cluster: two dials and the odometer between them.
+const dial=(cx,max,step,val,unit)=>{let s='',cy=200,a=v=>(-220+260*v/max)*Math.PI/180,p=(v,r)=>[cx+r*Math.cos(a(v)),cy+r*Math.sin(a(v))];
+ for(let v=0;v<=max;v+=step/4){const M=v%step===0,[x,y]=p(v,182),[u,w]=p(v,M?160:171);s+=`<line x1="${x}" y1="${y}" x2="${u}" y2="${w}" stroke="#fff" stroke-width="${M?6:3}"/>`;if(M){const[q,z]=p(v,max>99?134:130);s+=`<text x="${q}" y="${z+8}" font-size="${max>99?21:28}" text-anchor="middle" fill="#fff">${v}</text>`}}
+ const[x,y]=p(val,max>99?108:150);return`<circle cx="${cx}" cy="${cy}" r="194" fill="#14233b"/>${s}<line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}" stroke="#e5283a" stroke-width="9"/><circle cx="${cx}" cy="${cy}" r="24" fill="#fff"/><text x="${cx}" y="322" font-size="26" text-anchor="middle" fill="#fff">${unit}</text>`};
+const box=(x,y,w,h,t,s)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="14" fill="#14233b"/><text x="${x+w/2}" y="${y+h/2+s*.35}" font-size="${s}" text-anchor="middle" fill="#fff">${t}</text>`;
+$('dash').innerHTML=dial(200,220,20,90,'км/ч')+dial(980,7,1,2.4,'об/мин x1000')+box(424,60,332,96,'248 613',66)+box(424,172,158,76,'14:30',42)+box(598,172,158,76,'92 C',42)+box(424,264,332,76,'Масло: 1 200 км',32);
+const t=$('try'),z=$('size'),fit=()=>{t.style.fontSize=`min(${z.value}px,${z.value/6}vw)`;t.style.height='auto';t.style.height=t.scrollHeight+'px'};
+t.oninput=z.oninput=fit;document.querySelectorAll('button').forEach(b=>b.onclick=()=>{t.value=b.dataset.t;fit()});addEventListener('resize',fit);document.fonts.ready.then(fit);fit();
+const L=['Найдите сервис рядом','Мой гараж и история работ','Шиномонтаж, развал-схождение'];
+$('cmp').innerHTML=[['Garage Display','g'],['Onest','']].map(([n,c])=>`<div><h3>${n}</h3>${L.map(x=>`<p class="${c}">${x}</p>`).join('')}<p class="${c} n">1 250 zł</p></div>`).join('');
+}</script></body></html>
